@@ -41,6 +41,12 @@ byId('useChatAI').checked=true;
 globalThis.File=class {};
 globalThis.fetch=async (path,opts)=>{assert.equal(opts.headers.Authorization,undefined);assert.equal(JSON.parse(opts.body).question,'What is AI?');return {ok:true,json:async()=>({text:'fixture reply'})}};
 assert.match(await chatAnswer('What is AI?'),/fixture reply/);
+globalThis.fetch=async()=>({ok:false,json:async()=>({detail:'API quota exhausted.'})});
+assert.match(await chatAnswer('Explain recursion'),/On-device AI/);
+globalThis.LanguageModel=undefined;
+assert.match(await chatAnswer('Explain recursion'),/Enable local AI/);
+assert.match(byId('chatConnection').textContent,/quota exhausted/);
+assert.match(await chatAnswer('revenue 80000 costs 62000'),/18,000/);
 disconnectAI();assert.equal(byId('access').value,'');
 console.log('Passed');
 })()`,ctx)

@@ -627,9 +627,9 @@
           <button class="btn btn-ghost" style="padding:6px 12px;font-size:12px" onclick="clearChat()">🗑 Clear</button>
         </div>
         <div style="padding:10px 16px;font-size:12px;color:var(--text-sec)"><div id="chatConnection" role="status">Connecting to chat…</div>
-<label><input type="checkbox" id="useChatAI" checked> Cloud chat · Sends your message and recent chat to OpenAI</label><br>
+<label><input type="checkbox" id="useChatAI" onchange="byId('chatConnection').textContent=this.checked?'Cloud chat enabled':'Local mode'" checked> Cloud chat · Sends your message and recent chat to OpenAI</label><br>
 <label><input type="checkbox" id="chatEvidence"> Include current reports and matching document excerpts</label>
-<details><summary>Local AI options</summary><button class="btn btn-ghost" onclick="enableModel()">Enable local AI</button> <span id="modelStatus">Optional download · several hundred MB · use Wi-Fi</span></details>
+<details id="localOptions"><summary>Local AI options</summary><button class="btn btn-ghost" onclick="enableModel()">Enable local AI</button> <span id="modelStatus">Optional download · several hundred MB · use Wi-Fi</span></details>
 <div class="quick-cmds"><button class="quick-cmd" onclick="askQuick('run example')">Run example</button><button class="quick-cmd" onclick="askQuick('run analysis')">Analyze CSV</button><button class="quick-cmd" onclick="askQuick('help')">Help</button></div></div><div id="chat-messages"></div>
         <div class="chat-input-bar">
           <input maxlength="1000" id="chat-input" placeholder="Message AgentOS…" onkeydown="if(event.key==='Enter')sendChat()"/>
@@ -1293,6 +1293,8 @@ function runModel(prompt,signal){
  });
 }
 async function enableModel(){
+ byId('useChatAI').checked=false;
+ byId('chatConnection').textContent='Local mode · Cloud chat off';
  if(localReady||localBusy)return;
  if(globalThis.LanguageModel&&await LanguageModel.availability().catch(()=>null)==='available'){
  byId('modelStatus').textContent='Browser AI ready. Ask a question.';return;
@@ -1366,20 +1368,29 @@ async function chatAnswer(text){
  const excerpts=evidenceFor(text);
  const direct=metric||directAnswer(text);
  const context=state.chatMessages.slice(-5,-1).map(m=>({role:m.role,text:m.text.slice(0,400)}));
+ let cloudError='';
  if(byId('useChatAI').checked){
+ try{
  const include=byId('chatEvidence').checked;
  const answer=await service('ask',{question:text.slice(0,1000),context:state.chatMessages.slice(0,-1).filter(m=>m.cloud).slice(-4).map(m=>({role:m.role,text:m.text.slice(0,300)})),excerpts:include?excerpts.slice(0,900):'',reports:include?state.reports.map(r=>({role:r.id,content:r.content.slice(0,550)})):[]},AbortSignal.timeout(45000));
+ byId('chatConnection').textContent='OpenAI chat · No sign-in required';
  return 'Cloud AI • '+answer.text;
+ }catch(error){
+ cloudError=/quota exhausted/i.test(error.message)?'OpenAI quota exhausted. The site owner needs to restore API credits.':'Cloud chat unavailable. '+error.message;
+ byId('chatConnection').textContent=cloudError;
+ if(!direct&&!localReady)byId('localOptions').open=true;
+ }
  }
  if(metric)return metric;
  if(/document|file|notes|pdf|evidence|excerpt/.test(q))return excerpts||'No matching text. Import a searchable document in Overview or paste notes there.';
  if(!direct&&excerpts&&!localReady)return excerpts;
  if(direct&&!localReady)return direct;
  if(localReady)return (direct?direct+'\n\n':'')+'Local AI • '+await runModel(JSON.stringify({context,excerpts,report:direct.slice(0,900),question:text.slice(0,800)}));
- if(globalThis.LanguageModel&&await LanguageModel.availability()==='available'){
+ if(globalThis.LanguageModel&&await LanguageModel.availability().catch(()=>null)==='available'){
  const model=await LanguageModel.create();
  try{return 'On-device AI • '+await model.prompt(JSON.stringify({context,excerpts,question:text.slice(0,800)}),{signal:AbortSignal.timeout(45000)})}finally{model.destroy()}
  }
+ if(cloudError)return 'For general questions, tap Enable local AI above and resend after the download. Calculations and CSV analysis still work.';
  if(chatProvider)return 'Cloud chat is switched off. Select Cloud chat above or use a local tool.';
  return 'Try Run example, a calculation, or Enable local AI under Local AI options.';
 }
