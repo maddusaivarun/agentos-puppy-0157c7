@@ -27,6 +27,5 @@ The web API uses NeMo Relay for document and public reference tool boundaries. T
 
 Validate the review instructions with skillevaluator validate skills/agentos-review --tiers 1. This checks the skill definition. It does not measure model accuracy.
 
-## OpenAI chat activation
-In Vercel project settings add OPENAI_API_KEY and AGENTOS_TOKEN as sensitive Production environment variables. Use an independent random owner token. Keep both out of Git. Redeploy. In Chat expand Chat settings, enter the owner token and verify access. Enable cloud chat to send messages to the provider. The check tests model metadata access, not quota. Send a short question to test actual inference. Disconnect clears both token inputs. Specialist reviews are separately opt-in in Overview. With cloud chat enabled the provider receives recent messages, current reports and matching evidence. The browser never needs the OpenAI key.
-Production accepts the sensitive variable sai as a fallback for OPENAI_API_KEY. The production build checks model metadata without sending prompts.
+## Public chat
+Guests can send messages directly. The server uses OPENAI_API_KEY or the existing sensitive sai variable. CHAT_LIMIT_SECRET authorizes rate-limit reservations against Supabase. Limits are 8 attempts per IP per minute and 100 per UTC day across the site. AGENTOS_TOKEN still protects paid specialist reviews and web search. Keep these values in Vercel. The browser shares recent cloud turns and only includes report data when selected.

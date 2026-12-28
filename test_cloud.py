@@ -43,3 +43,11 @@ with patch.dict(os.environ,clear=True,sai='  fixture  ',AGENTOS_TOKEN='owner-fix
         assert c.post('/api/tools?kind=connect',headers=headers,json={}).status_code==200
         assert call.call_args.kwargs['headers']['Authorization']=='Bearer fixture'
 print('Production alias test passed')
+with patch.dict(os.environ,clear=True,sai='fixture',CHAT_LIMIT_SECRET='limit-fixture',AGENTOS_TOKEN='owner-fixture'):
+    with patch('httpx.AsyncClient.post',new_callable=AsyncMock) as call:
+        call.side_effect=[httpx.Response(200,request=req,json=True),httpx.Response(200,request=req,json={'status':'completed','output':[{'content':[{'type':'output_text','text':'guest answer'}]}]}),httpx.Response(200,request=req,json=False)]
+        assert send('ask',b'{"question":"hello"}').json()['text']=='guest answer'
+        assert send('ask',b'{"question":"hello"}').status_code==429
+        assert send('review',b'{}').status_code==403
+        assert call.call_count==3
+print('Guest tests passed')
