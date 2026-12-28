@@ -37,7 +37,8 @@ def extract(kind,raw):
     if not text.strip():raise ValueError()
     return {'notes':text[:12000],'truncated':len(text)>12000}
 def status():
-    return {'documents':True,'cloudAI':bool(os.getenv('OPENAI_API_KEY') and os.getenv('AGENTOS_TOKEN'))}
+    nv=bool(os.getenv('NVIDIA_API_KEY') and os.getenv('NVIDIA_MODEL'))
+    return {'documents':True,'cloudAI':bool((os.getenv('OPENAI_API_KEY') or nv) and os.getenv('AGENTOS_TOKEN')),'provider':'NVIDIA' if nv else 'OpenAI' if os.getenv('OPENAI_API_KEY') else None,'search':bool(os.getenv('OPENAI_API_KEY'))}
 @app.post('/api/tools')
 async def tools(req:Request):
     kind=req.query_params.get('kind')
@@ -54,6 +55,13 @@ async def tools(req:Request):
     if kind=='search':payload.update(tools=[{'type':'web_search'}],tool_choice='required')
     try:
         async with httpx.AsyncClient(timeout=35) as client:
+            if kind!='search' and status()['provider']=='NVIDIA':
+                nv=await client.post('https://integrate.api.nvidia.com/v1/chat/completions',headers={'Authorization':'Bearer '+os.environ['NVIDIA_API_KEY']},json={'model':os.environ['NVIDIA_MODEL'],'messages':[{'role':'system','content':payload['instructions']},{'role':'user','content':payload['input']}],'max_tokens':800})
+                nv.raise_for_status()
+                answer=nv.json()['choices'][0]['message']['content']
+                if not answer:raise ValueError()
+                return JSONResponse({'text':answer},headers={'Cache-Control':'no-store'})
+            if not status()['search']:raise ValueError()
             res=await client.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']},json=payload)
             res.raise_for_status()
             data=res.json()

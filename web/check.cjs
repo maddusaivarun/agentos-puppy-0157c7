@@ -7,7 +7,9 @@ const ctx={document,localStorage:{getItem:()=>null},AbortController,setTimeout,c
 vm.runInNewContext(src.split('(function init()')[0]+`
 drawWorkflowGraph=()=>{};toggleReport=()=>{};setStatus=m=>globalThis.message=m;
 (async()=>{
+assert.match(await chatAnswer("revenue 80000 costs 62000"),/18,000/);assert.match(await chatAnswer("leads 200 customers 24"),/12.00%/);assert.match(await chatAnswer("hello"),/Hi!/);
 loadExample();byId('startDate').value='2026-12-30';await startWorkflow();
+assert.match(await chatAnswer("run example"),/Seven reports/);assert.equal(state.reports.length,7);
 assert.equal(state.reports.length,7,message);
 assert.match(getChatReply('finance'),/52,000/);
 assert.match(getChatReply('marketing'),/9.81%/);

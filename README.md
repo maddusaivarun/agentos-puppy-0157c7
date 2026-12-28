@@ -14,3 +14,8 @@ Run node check.cjs from web/ and python -m unittest from backend/.  For hosted A
 
 ## Cloud reviews
 Sign in under Security. Registration may require Supabase account verification. In Overview, expand Monthly data, set an optional time and select Save & run in cloud. Reports → Refresh lists private results. The one-minute database job processes one-time analytical reviews, independent of your tab. It receives only the goal, monthly figures and self-reported checks. The separate Execute button remains local. Public reference search sends only the topic to Wikipedia. No outbound email delivery is enabled on the web app. The SQL in cloud.sql has already been applied to the connected Supabase project.
+
+## Chat
+Run example and Analyze CSV execute seven analytical reports in the current tab. Try “revenue 80000 costs 62000” or “leads 200 customers 24”. Use search: topic for public Wikipedia references. Enable local AI downloads Qwen2.5 0.5B Instruct via Transformers.js in a worker. Memory and browser support vary. Verify generated answers against the actual reports.
+
+Optional NVIDIA cloud access requires NVIDIA_API_KEY, NVIDIA_MODEL and AGENTOS_TOKEN in Vercel production settings. Select a chat-completions model available to your own NVIDIA account. Redeploy, then enter the owner token in Overview. Never enter the provider API key in the web page. NVIDIA takes priority over OpenAI for chat and reviews when both are configured. Paid web search still requires OpenAI.

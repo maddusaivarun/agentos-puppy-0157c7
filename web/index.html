@@ -545,11 +545,11 @@
 <label>Import XLSX ledger or PDF / DOCX evidence · sends file to the server for extraction, up to 2.5 MB
 <input type="file" id="uploadDocs" disabled accept=".xlsx,.pdf,.docx" onchange="extractUpload(this)"></label>
 <div id="cloudConfig" hidden><input id="access" type="password" autocomplete="off" placeholder="Owner token (not an API key)">
-<label><input id="cloudReview" type="checkbox"> Send notes, goal and reports to OpenAI for paid reviews</label>
+<label><input id="cloudReview" type="checkbox"> Send goal, notes, reports and chat to the configured provider for paid AI</label>
 <input class="command-input" id="publicTopic" maxlength="250" placeholder="Optional paid search · public topic only"></div>
 <textarea id="notes" maxlength="12000" placeholder="Paste document excerpts" style="width:100%;background:#10121e;color:white;padding:8px"></textarea><br>Plan start <input type="date" id="startDate"> · Confirm only verified controls<br>
 <label><input class="controlCheck" type="checkbox" value="Contact consent"> Contact consent</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Opt-out process"> Opt-out process</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Access review"> Access review</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Retention policy"> Retention policy</label> &nbsp;
-<br><label><input id="localAI" type="checkbox"> Optional specialist reviews with an installed browser AI model</label>
+<br><label><input id="localAI" type="checkbox"> Add local AI reviews · enable local AI in Chat first</label>
 <br>Local Execute needs an open tab. Cloud jobs run independently. Start time <input type="datetime-local" id="due">
 <label><input type="checkbox" id="saveRun"> Save report on this device</label>
 <br><button class="btn btn-ghost" onclick="queueCloud()">Save &amp; run in cloud</button> Upload objective, monthly ledger and checks for scheduled rule-based review. No documents or AI calls.
@@ -614,14 +614,15 @@
             <div class="chat-ai-avatar">✨</div>
             <div>
               <div class="chat-title">AgentOS AI Orchestrator</div>
-              <div class="chat-subtitle">Report search • Cloud review sends questions and reports to OpenAI when enabled</div>
+              <div class="chat-subtitle">Tools active · Cloud AI shares chat when enabled · search: sends a public topic to Wikipedia</div>
             </div>
           </div>
           <button class="btn btn-ghost" style="padding:6px 12px;font-size:12px" onclick="clearChat()">🗑 Clear</button>
         </div>
-        <div id="chat-messages"></div>
+        <div style="padding:10px 16px;font-size:12px;color:var(--text-sec)"><button class="btn btn-ghost" onclick="enableModel()">Enable local AI</button> <span id="modelStatus">Optional download · several hundred MB · use Wi-Fi</span>
+<div class="quick-cmds"><button class="quick-cmd" onclick="askQuick('run example')">Run example</button><button class="quick-cmd" onclick="askQuick('run analysis')">Analyze CSV</button><button class="quick-cmd" onclick="askQuick('help')">Help</button></div></div><div id="chat-messages"></div>
         <div class="chat-input-bar">
-          <input id="chat-input" placeholder="Ask about workflows, finance, compliance…" onkeydown="if(event.key==='Enter')sendChat()"/>
+          <input maxlength="1000" id="chat-input" placeholder="Ask about workflows, finance, compliance…" onkeydown="if(event.key==='Enter')sendChat()"/>
           <button class="btn-send" id="chat-send-btn" onclick="sendChat()">➤</button>
         </div>
       </div>
@@ -962,8 +963,8 @@ async function checkServices(){
  const r=await fetch('/api/tools',{cache:'no-store'});const info=await r.json();
  if(!info.documents)throw Error();
  byId('uploadDocs').disabled=false;
- byId('cloudConfig').hidden=!info.cloudAI;
- byId('serviceStatus').textContent=info.cloudAI?'Cloud services configured. Owner token required.':'Document service ready. Cloud AI and web search require server credentials.';
+ byId('cloudConfig').hidden=!info.cloudAI;byId('publicTopic').hidden=!info.search;
+ byId('serviceStatus').textContent=info.cloudAI?info.provider+' configured. Owner token required.':'Document service ready. Cloud AI and web search require server credentials.';
  }catch{byId('serviceStatus').textContent='Document server unavailable. CSV and pasted notes work locally.'}
 }
 
@@ -1023,11 +1024,12 @@ async function startWorkflow(){
  }
  if(!cloud&&byId('localAI').checked){
  setStatus('Preparing optional on-device commentary…',true);
- const timer=setTimeout(()=>controller.abort(),60000);
+ const timer=setTimeout(()=>controller.abort(),localReady?600000:60000);
  let model;
  try{
- if(!globalThis.LanguageModel||await LanguageModel.availability()!=='available')throw Error('No installed browser model. Uncheck on-device AI to run locally.');
- model=await LanguageModel.create({signal});
+ if(localReady)model={prompt:(q)=>runModel(q.slice(0,3500),signal)};
+ else if(!globalThis.LanguageModel||await LanguageModel.availability()!=='available')throw Error('No installed browser model. Uncheck on-device AI to run locally.');
+ model??=await LanguageModel.create({signal});
  for(const r of [...results.slice(1),results[0]]){
  signal.throwIfAborted();
  setStatus('On-device review • '+r.title,true);
@@ -1216,7 +1218,7 @@ function drawCompliance(score) {
 
 function initChat() {
   if(!state.chatMessages.length) {
-    state.chatMessages = [{ role:'model', text:'Run a workflow and ask for summary, trend, finance, marketing, compliance, plan or email.' }];
+    state.chatMessages = [{ role:'model', text:'Ask about your reports or try “revenue 80000 costs 62000”. Enable local AI for general questions.' }];
   }
 }
 
@@ -1224,7 +1226,7 @@ function renderChat() {
   const box = document.getElementById('chat-messages');
   box.innerHTML = state.chatMessages.map(m => `
     <div class="msg ${m.role}">
-      <div class="msg-sender">${m.role==='user'?'YOU':'REPORT SEARCH'}</div>
+      <div class="msg-sender">${m.role==='user'?'YOU':'AGENTOS'}</div>
       <div class="msg-bubble">${escHtml(m.text)}</div>
     </div>
   `).join('');
@@ -1241,7 +1243,84 @@ function clearChat() {
   renderChat();
 }
 
+let localWorker=null,localBusy=false,localReady=false;
+function runModel(prompt,signal){
+ if(localBusy)return Promise.reject(Error('The local model is busy.'));
+ localBusy=true;
+ return new Promise((resolve,reject)=>{
+ let timeout;
+ const finish=(error,value)=>{
+ clearTimeout(timeout);signal?.removeEventListener('abort',cancel);localBusy=false;
+ if(error){localWorker?.terminate();localWorker=null;localReady=false;byId('modelStatus').textContent=error;reject(Error(error))}
+ else{localReady=true;byId('modelStatus').textContent='Qwen ready on this device';resolve(value)}
+ };
+ const cancel=()=>finish('Stopped local AI');
+ try{
+ localWorker??=new Worker('/model-worker.js',{type:'module'});
+ timeout=setTimeout(()=>finish('Local model timed out'),prompt?120000:600000);
+ signal?.addEventListener('abort',cancel,{once:true});
+ localWorker.onerror=()=>finish('Could not start the local AI worker.');
+ localWorker.onmessage=({data})=>{
+ if(data.progress!==undefined){byId('modelStatus').textContent='Downloading '+data.file+' '+data.progress+'%';return}
+ finish(data.error,data.answer)
+ };
+ localWorker.postMessage({prompt});
+ }catch(e){finish(e.message)}
+ });
+}
+async function enableModel(){
+ if(localReady||localBusy)return;
+ byId('modelStatus').textContent='Loading local AI…';
+ try{await runModel('')}catch{}
+}
+function directAnswer(question){
+ const q=question.toLowerCase().trim();
+ const get=k=>{const m=q.match(new RegExp('\\b(?:'+k+')\\b(?: is| of)?[ :=₹$]*([0-9][0-9,]*(?:[.][0-9]+)?)'));return m?Number(m[1].replaceAll(',','')):null};
+ const revenue=get('revenue|sales|income'),cost=get('costs?|expenses?|spend'),wins=get('customers|conversions'),leads=get('leads');
+ if(revenue!==null&&cost!==null)return 'Operating result ₹'+(revenue-cost).toLocaleString('en-IN',{maximumFractionDigits:2})+' • Margin '+(revenue?((revenue-cost)*100/revenue).toFixed(2)+'%':'undefined for zero revenue');
+ if(wins!==null&&leads!==null)return leads&&wins<=leads?'Conversion '+(wins*100/leads).toFixed(2)+'%':'Check that leads are positive and customers do not exceed leads.';
+ if(/^(hi|hello|hey|help|start)[ !?.]*$/.test(q))return 'Hi! Try “revenue 80000 costs 62000”, “leads 200 customers 24”, “run example”, or “search: market segmentation”. Load your CSV in Overview to ask about your own results.';
+ if(/what is (a |the )?(profit margin|conversion rate|break.even)/.test(q))return q.includes('conversion')?'Conversion rate = customers ÷ leads × 100.':q.includes('margin')?'Profit margin = (revenue − costs) ÷ revenue × 100.':'Break-even is the point where revenue covers all costs.';
+ const rules=[['FINANCE',/profit|margin|forecast|cost|expense|break.even|finance|predict/],['MARKETING',/market|lead|conversion|customer|acquisition/],['COMPLIANCE',/compliance|consent|risk|privacy|audit/],['PROJECT_MANAGER',/project|plan|task|schedule|deadline/],['COMMUNICATION',/draft|communication|message|email/],['DATA_ANALYST',/data|trend|peak|revenue|sales|decline/],['CEO',/summary|decision|ceo|strategy|recommend/]];
+ const id=rules.find(([,re])=>re.test(q))?.[0];
+ if(!id)return '';
+ const report=state.reports.find(r=>r.id===id);
+ return report?report.content:'I need your business figures. Enter a CSV in Overview and press Execute, or type “run example” for a sample analysis.';
+}
+async function chatAnswer(text){
+ if(/^search:\s*\S/i.test(text)){
+ const q=text.slice(text.indexOf(':')+1).trim().slice(0,140);
+ const resp=await fetch('/api/tools?q='+encodeURIComponent(q),{signal:AbortSignal.timeout(16000)});
+ if(!resp.ok)throw Error('Reference search is unavailable.');
+ const data=await resp.json();return data.map(r=>r.title+' — '+(r.description||'Wikipedia')+'\n'+r.url).join('\n\n')||'No results found.';
+ }
+ if(/^run (example|analysis|workflow)$/i.test(text)){
+ if(state.isExecuting)return 'A workflow is already running.';
+ const sampleRun=/example/i.test(text);
+ if(!sampleRun&&!byId('ledger').value.trim())return 'Add a CSV in Overview first.';
+ const rows=parseRows(sampleRun?sample:byId('ledger').value);
+ const goal=sampleRun?'Example • Improve signup conversion':byId('objective-input').value.trim()||'Review business performance';
+ const notes=sampleRun?'':byId('notes').value;
+ const {reports,score}=skills(rows,goal,[...document.querySelectorAll('.controlCheck')].map(x=>({value:x.value,checked:!sampleRun&&x.checked})),byId('startDate').value);
+ deepen(rows,reports,notes);
+ state.chartData=rows;state.complianceScore=score;
+ state.reports=Object.entries(reports).map(([id,[title,content]])=>({id,title:agentName(id),summary:(sampleRun?'Example • ':'')+title,content,icon:agentIcon(id),color:agentColor(id),ts:new Date().toLocaleTimeString()}));
+ state.reports.unshift(state.reports.pop());
+ for(const r of state.reports)setState(r.id,'COMPLETED',r.summary);
+ byId('sync-status').textContent=goal;
+ return 'Seven reports ready in Reports.\n'+reports.CEO[1];
+ }
+ const direct=directAnswer(text);
+ if(direct&&!localReady&&!byId('cloudReview').checked)return direct;
+ const context=state.chatMessages.slice(-5,-1).map(m=>m.text.slice(0,300));
+ if(byId('cloudReview').checked)return (await service('ask',{question:text.slice(0,600),context,reports:state.reports.map(r=>r.content.slice(0,2200))},AbortSignal.timeout(45000))).text;
+ if(localReady)return (direct?direct+'\n\n':'')+'Local AI • '+await runModel(JSON.stringify({context,report:direct.slice(0,900),question:text.slice(0,800)}));
+ return 'No language model is connected. Enable local AI for free-form questions. I can still calculate from numbers, run your ledger or look up a public topic with “search: topic”.';
+}
+
+function askQuick(q){if(!byId('chat-send-btn').disabled){byId('chat-input').value=q;sendChat()}}
 async function sendChat() {
+  if(byId('chat-send-btn').disabled)return;
   const input = document.getElementById('chat-input');
   const text = input.value.trim();
   if(!text) return;
@@ -1255,15 +1334,12 @@ async function sendChat() {
   // Typing indicator
   const box = document.getElementById('chat-messages');
   const typingId = 'typing-'+Date.now();
-  box.innerHTML += `<div class="msg model" id="${typingId}"><div class="msg-sender">REPORT SEARCH</div><div class="msg-bubble"><div class="typing-dots"><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div></div></div></div>`;
+  box.innerHTML += `<div class="msg model" id="${typingId}"><div class="msg-sender">AGENTOS</div><div class="msg-bubble"><div class="typing-dots"><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div></div></div></div>`;
   scrollChat();
   await sleep(0);
 
-  let reply=getChatReply(text.toLowerCase());
- if(byId('cloudReview').checked&&state.reports.length){
- try{reply=(await service('ask',{question:text.slice(0,600),reports:state.reports.map(r=>r.content.slice(0,3000))},AbortSignal.timeout(45000))).text}
- catch(e){reply=e.message+' • '+reply}
- }
+  let reply;
+  try{reply=await chatAnswer(text)}catch(e){reply=e.message+' '+directAnswer(text)}
   document.getElementById(typingId)?.remove();
   state.chatMessages.push({ role:'model', text: reply });
   renderChat(); scrollChat();
