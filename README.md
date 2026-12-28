@@ -1,11 +1,13 @@
 # AgentOS
-AgentOS has seven specialists for business analysis, forecasting, acquisition, compliance, communications, planning, and executive review.
+The original multi-agent dashboard is served from web/ on Vercel. Choose Load example, then Execute. CSV, checks, saved browser reviews, calendar files and email drafts work locally. Saved results are device-local and unencrypted. Demo roles only affect the interface. Scheduling in this dashboard requires an open tab.
 
-## Web edition
-Open web/index.html with a local static server or deploy the web directory to Vercel (Other framework, no build step). It uses the browser for CSV analysis, pasted document evidence, local opt-in report history, scheduling while the page is open, report export, and optional on-device AI. No credentials or business data are transmitted to a server by the web edition. AI support depends on browser availability.
+## Hosted tools
+The Python function at web/api/tools.py accepts XLSX, searchable PDF and DOCX uploads for extraction on the server. Use trusted files only. Files are processed in memory. The first 12,000 characters of evidence are returned. The web dashboard checks for keywords, not certification.
 
-## Python workspace
-See [backend/README.md](backend/README.md) for Windows startup, tests, PDF/Excel import, OpenAI, Supabase authentication and backup, SMTP with human approval, and one-worker scheduling. The backend needs persistent storage and a continuously running process for its job queue. It is not the Vercel static site. Do not publish its development server or send secrets to the client.
+Configure OPENAI_API_KEY and a long random AGENTOS_TOKEN as private production environment variables and redeploy to enable optional paid reviews, report questions and public search. Enter only the owner token in the dashboard. Keep it private. OPENAI_MODEL defaults to gpt-4.1-mini. Cloud reviews send the objective, evidence and reports to OpenAI. Research sends the public topic alone. Review outputs and source links manually.
 
-## Verify
-Run node web/check.cjs for web skill tests and python -m unittest -v from backend/ for API tests after installing its requirements.
+## Persistent backend
+See backend/README.md for the separate single-owner Python service with SQLite, scheduling, Supabase backup and SMTP approval. Do not expose this development server publicly.
+
+## Tests
+Run node check.cjs from web/ and python -m unittest from backend/.  For hosted API tests run PYTHONPATH=web python test_cloud.py from the repository root with backend dependencies installed. Tests use no live provider credentials.
