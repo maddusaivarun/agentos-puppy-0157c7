@@ -19,3 +19,10 @@ Sign in under Security. Registration may require Supabase account verification. 
 Run example and Analyze CSV execute seven analytical reports in the current tab. Try “revenue 80000 costs 62000” or “leads 200 customers 24”. Use search: topic for public Wikipedia references. Enable local AI downloads Qwen2.5 0.5B Instruct via Transformers.js in a worker. Memory and browser support vary. Verify generated answers against the actual reports.
 
 Optional NVIDIA cloud access requires NVIDIA_API_KEY, NVIDIA_MODEL and AGENTOS_TOKEN in Vercel production settings. Select a chat-completions model available to your own NVIDIA account. Redeploy, then enter the owner token in Overview. Never enter the provider API key in the web page. NVIDIA takes priority over OpenAI for chat and reviews when both are configured. Paid web search still requires OpenAI.
+
+## Account and NVIDIA integration
+Sign in under Security. Verify a pending account before signing in. The account session is scoped to the tab and renews on authenticated calls. Set the Supabase Auth Site URL and allowed redirect URLs to the production origin. No automated business email delivery is enabled.
+
+The web API uses NeMo Relay for document and public reference tool boundaries. The private backend can call an existing NeMo Retriever service. Install its compatible retriever CLI (26.8.1), configure RETRIEVER_SERVICE_URL and optional NEMO_RETRIEVER_API_TOKEN on the private server, then use Find evidence in Document evidence. Only the question goes to the service. Inspect results before running a review. The hosted web edition uses local excerpt matching.
+
+Validate the review instructions with skillevaluator validate skills/agentos-review --tiers 1. This checks the skill definition. It does not measure model accuracy.

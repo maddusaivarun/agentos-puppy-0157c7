@@ -13,6 +13,14 @@ job=dict(goal='Improve student conversion',ledger=raw,checks=[False]*4)
 class Test(unittest.TestCase):
  def setUp(self):
     self.c=TestClient(server.app,headers={'Authorization':'Bearer '+server.TOKEN})
+ @patch.dict(os.environ,RETRIEVER_SERVICE_URL='https://example.org')
+ @patch('shutil.which',return_value='/opt/retriever')
+ @patch('subprocess.run')
+ def test_evidence(self,proc,which):
+    proc.return_value.stdout='Source 1: test excerpt'
+    assert self.c.post('/evidence',json={'question':'annual revenue'}).json()['notes']=='Source 1: test excerpt'
+    assert proc.call_args.args[0][1:4]==['query','service','annual revenue']
+    assert self.c.post('/evidence',json={'question':'--help'}).status_code==400
  def test_access(self):
     self.assertEqual(TestClient(server.app).get('/jobs').status_code,401)
     self.assertEqual(self.c.get('/').status_code,200)

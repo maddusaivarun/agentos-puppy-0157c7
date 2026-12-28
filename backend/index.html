@@ -14,7 +14,9 @@
 <label>Monthly data · CSV or XLSX · INR<input type=file accept=".csv,.xlsx" onchange="upload(this)"></label>
 <small>Include advertising in costs. Enter 2–120 consecutive months. Count new customers from the leads shown.</small>
 <textarea id=ledger rows=5 aria-label="Monthly data">month,revenue,cost,ad_spend,leads,customers</textarea>
-<details><summary>Document evidence</summary><label>Searchable PDF · 30 pages or fewer<input type=file accept=".pdf" onchange="upload(this)"></label><textarea id=notes maxlength=12000 rows=5 placeholder="Review imported text or paste evidence"></textarea></details>
+<details><summary>Document evidence</summary><label>Searchable PDF · 30 pages or fewer<input type=file accept=".pdf" onchange="upload(this)"></label><label>Private NeMo Retriever index (optional)<input id=questionEvidence maxlength=500 placeholder="Question for the configured private service"></label>
+<button onclick="retrieveEvidence()">Find evidence</button>
+<textarea id=notes maxlength=12000 rows=5 placeholder="Review imported text or paste evidence"></textarea></details>
 <details><summary>Outreach controls</summary><p>Confirm only controls you have verified. Email remains blocked until all four are checked.</p><div class=row id=checks></div></details>
 <details open><summary>AI and public research</summary><label><input type=checkbox id=ai> Send reports, previous summary and notes to OpenAI for specialist reviews</label>
 <label>Public search topic<input id=topic maxlength=250 placeholder="Optional • public information only"></label><small id=provider></small></details>
@@ -53,6 +55,13 @@ function example(){
  $('goal').value='Example • Improve student subscription conversion'
  for(let id of ['topic','notes','due'])$(id).value=''
  document.querySelectorAll('input[type=checkbox]').forEach(x=>x.checked=false)
+}
+async function retrieveEvidence(){
+ const question=val('questionEvidence');if(!question)return note('Enter a question.');
+ const r=await api('/evidence',{question});
+ if(!r.notes)return note('No evidence returned.');
+ if(val('notes')&&!confirm('Replace the current document excerpts with the retrieved evidence?'))return;
+ $('notes').value=r.notes;note('');
 }
 async function upload(el){
  let f=el.files[0];if(!f)return

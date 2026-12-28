@@ -5,6 +5,26 @@ from xml.etree.ElementTree import fromstring
 from openpyxl import load_workbook
 from pypdf import PdfReader
 import httpx
+import nemo_relay as relay
+import time, logging
+async def instrument(name,operation):
+    # Keep document text, prompts, and results outside the trace.
+    started=time.monotonic()
+    result=None
+    async def invoke(_):
+        nonlocal result
+        result=await operation()
+        return relay.ToolExecutionResult({"completed":True})
+    async with relay.plugin.activate({}):
+        with relay.scope.scope("AgentOS",relay.ScopeType.Agent) as handle:
+            await relay.tools.execute(name,{},invoke,handle=handle)
+    logging.info("AgentOS %s completed in %.3fs",name,time.monotonic()-started)
+    return result
+
+async def document(kind,raw):
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(extract,kind,raw)
+
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 def extract(kind,raw):
     if kind=='pdf':
@@ -38,7 +58,7 @@ def extract(kind,raw):
     return {'notes':text[:12000],'truncated':len(text)>12000}
 def status():
     nv=bool(os.getenv('NVIDIA_API_KEY') and os.getenv('NVIDIA_MODEL'))
-    return {'documents':True,'cloudAI':bool((os.getenv('OPENAI_API_KEY') or nv) and os.getenv('AGENTOS_TOKEN')),'provider':'NVIDIA' if nv else 'OpenAI' if os.getenv('OPENAI_API_KEY') else None,'search':bool(os.getenv('OPENAI_API_KEY'))}
+    return {'relay':True,'documents':True,'cloudAI':bool((os.getenv('OPENAI_API_KEY') or nv) and os.getenv('AGENTOS_TOKEN')),'provider':'NVIDIA' if nv else 'OpenAI' if os.getenv('OPENAI_API_KEY') else None,'search':bool(os.getenv('OPENAI_API_KEY'))}
 @app.post('/api/tools')
 async def tools(req:Request):
     kind=req.query_params.get('kind')
@@ -46,7 +66,7 @@ async def tools(req:Request):
     raw=await req.body()
     if len(raw)>2500000:raise HTTPException(413)
     if kind in ('xlsx','pdf','docx'):
-        try:return JSONResponse(extract(kind,raw),headers={'Cache-Control':'no-store'})
+        try:return JSONResponse(await instrument("extract_"+kind,lambda:document(kind,raw)),headers={'Cache-Control':'no-store'})
         except Exception:raise HTTPException(422,'Check file format, size, page count or selectable text.')
     if not status()['cloudAI'] or not secrets.compare_digest(req.headers.get('authorization','').encode(),('Bearer '+os.environ['AGENTOS_TOKEN']).encode()):raise HTTPException(403,'Cloud AI needs server configuration and an owner token.')
     if kind not in ('search','review','ask') or len(raw)>85000:raise HTTPException(400)
@@ -84,4 +104,4 @@ async def reference(q:str):
 
 @app.get('/api/tools')
 async def health_or_reference(q:str=''):
-    return await reference(q) if q else status()
+    return await instrument("public_reference",lambda:reference(q)) if q else status()

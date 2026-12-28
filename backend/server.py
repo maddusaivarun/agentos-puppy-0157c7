@@ -148,6 +148,22 @@ def send(rid:str,x:Approval):
         sql("UPDATE runs SET mail='Delivery unknown' WHERE id=?",(rid,))
         raise HTTPException(502,'Check SMTP logs before attempting another run')
     return True
+# Optional private NeMo Retriever service for an existing owner-managed index.
+@app.post('/evidence')
+def evidence(x:Question):
+    import subprocess,shutil
+    service=os.getenv('RETRIEVER_SERVICE_URL','')
+    cli=shutil.which('retriever')
+    if not cli or not service.startswith(('https://','http://127.0.0.1:')):
+        raise HTTPException(503,'Private NeMo Retriever is not configured.')
+    question=x.question.strip()
+    if not question or question.startswith('-'):raise HTTPException(400,'Enter a search question.')
+    try:
+        result=subprocess.run([cli,'query','service',question,'--service-url',service,'--top-k','5','--format','evidence'],capture_output=True,text=True,timeout=45,check=True)
+    except (OSError,subprocess.SubprocessError):
+        raise HTTPException(502,'Retriever failed. Check the service, index and CLI version.')
+    return {'notes':result.stdout.strip()[:12000]}
+
 if __name__=='__main__':
     import uvicorn
     url='http://127.0.0.1:8765/'
@@ -157,3 +173,4 @@ if __name__=='__main__':
         sock.bind(('127.0.0.1',8765))
         threading.Timer(1,webbrowser.open,args=(url+('' if OWNER else '#'+TOKEN),)).start()
         uvicorn.Server(uvicorn.Config(app)).run(sockets=[sock])
+

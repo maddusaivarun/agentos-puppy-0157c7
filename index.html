@@ -482,6 +482,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @media(max-width:600px) { .reports-top { grid-template-columns: 1fr; } .card-grid { grid-template-columns: 1fr; } }
 @media print{.report-body{display:block!important;max-height:none!important}.tab-pane:not(#pane-reports),nav,header,button,select{display:none!important}#pane-reports{display:block!important}body,body *{background:white!important;color:black!important;overflow:visible!important}}
+@media(max-width:760px){#pane-security>div{grid-template-columns:minmax(0,1fr)!important}.chat-container{min-height:560px}.chat-input-bar{flex-shrink:0}#chat-input{min-width:0}}
 </style>
 </head>
 <body>
@@ -641,14 +642,14 @@
           <div id="auth-form-signin">
             <div class="form-group">
               <label class="form-label">EMAIL</label>
-              <input class="form-input" id="signin-email" type="email" placeholder="ceo@agentos.co"/>
+              <input class="form-input" id="signin-email" type="email" placeholder="Your account address"/>
             </div>
             <div class="form-group">
               <label class="form-label">PASSWORD</label>
               <input class="form-input" id="signin-password" type="password" placeholder="••••••••"/>
             </div>
             <button class="btn btn-primary" style="width:100%;margin-top:8px;justify-content:center" onclick="signIn()" id="signin-btn">Sign In</button>
-            <div class="error-msg" id="auth-error"></div>
+            <button id="resend" class="btn btn-ghost" onclick="resendVerification()">Resend verification</button><div role="status" class="error-msg" id="auth-error"></div>
             <div class="success-msg" id="auth-success"></div>
           </div>
           <div id="auth-form-signup" style="display:none">
@@ -1270,8 +1271,34 @@ function runModel(prompt,signal){
 }
 async function enableModel(){
  if(localReady||localBusy)return;
+ if(globalThis.LanguageModel&&await LanguageModel.availability().catch(()=>null)==='available'){
+ byId('modelStatus').textContent='Browser AI ready. Ask a question.';return;
+ }
  byId('modelStatus').textContent='Loading local AI…';
  try{await runModel('')}catch{}
+}
+function evidenceFor(question){
+ const notes=(byId('notes').value||'').trim();
+ if(!notes)return '';
+ const words=[...new Set(question.toLowerCase().match(/[a-z0-9]{3,}/g)||[])].filter(w=>!['the','and','about','what','how','does','this','document','file','notes','from','can','you','are','pdf'].includes(w));
+ const lines=notes.split(/\n|(?<=[.!?])\s+/).map((text,i)=>({text,i,score:words.reduce((a,w)=>a+Number(text.toLowerCase().includes(w)),0)}));
+ return lines.filter(x=>x.score||!words.length).sort((a,b)=>b.score-a.score).slice(0,3).map(x=>'Excerpt '+(x.i+1)+' • '+x.text.slice(0,420)).join('\n')
+}
+function metricAnswer(q){
+ const rows=state.chartData;
+ if(!rows.length)return '';
+ const month=q.match(/\b\d{4}-\d{2}\b/)?.[0];
+ if(month){
+ const row=rows.find(r=>r.label===month);
+ if(!row)return 'No row for '+month+'.';
+ return month+' revenue ₹'+row.val.toLocaleString('en-IN')+(row.cost==null?' • Saved charts only retain monthly revenue.':' • Costs ₹'+row.cost.toLocaleString('en-IN')+' • Profit ₹'+(row.val-row.cost).toLocaleString('en-IN')+' • '+row.wins+' customers from '+row.leads+' leads.');
+ }
+ if(/lowest|worst|highest|best/.test(q)&&/month|sales|revenue/.test(q)){
+ const r=rows.reduce((a,b)=>(/lowest|worst/.test(q)?a.val<b.val:a.val>b.val)?a:b);
+ return r.label+' • Revenue ₹'+r.val.toLocaleString('en-IN')
+ }
+ if(/total (sales|revenue)/.test(q))return 'Total revenue ₹'+rows.reduce((n,r)=>n+r.val,0).toLocaleString('en-IN')+' across '+rows.length+' months.';
+ return '';
 }
 function directAnswer(question){
  const q=question.toLowerCase().trim();
@@ -1310,11 +1337,20 @@ async function chatAnswer(text){
  byId('sync-status').textContent=goal;
  return 'Seven reports ready in Reports.\n'+reports.CEO[1];
  }
+ const q=text.toLowerCase();
+ const metric=metricAnswer(q);if(metric)return metric;
+ const excerpts=evidenceFor(text);
+ if(/document|file|notes|pdf|evidence|excerpt/.test(q))return excerpts||'No matching text. Import a searchable document in Overview or paste notes there.';
  const direct=directAnswer(text);
+ if(!direct&&excerpts&&!localReady&&!byId('cloudReview').checked)return excerpts;
  if(direct&&!localReady&&!byId('cloudReview').checked)return direct;
  const context=state.chatMessages.slice(-5,-1).map(m=>m.text.slice(0,300));
  if(byId('cloudReview').checked)return (await service('ask',{question:text.slice(0,600),context,reports:state.reports.map(r=>r.content.slice(0,2200))},AbortSignal.timeout(45000))).text;
- if(localReady)return (direct?direct+'\n\n':'')+'Local AI • '+await runModel(JSON.stringify({context,report:direct.slice(0,900),question:text.slice(0,800)}));
+ if(localReady)return (direct?direct+'\n\n':'')+'Local AI • '+await runModel(JSON.stringify({context,excerpts,report:direct.slice(0,900),question:text.slice(0,800)}));
+ if(globalThis.LanguageModel&&await LanguageModel.availability()==='available'){
+ const model=await LanguageModel.create();
+ try{return 'On-device AI • '+await model.prompt(JSON.stringify({context,excerpts,question:text.slice(0,800)}),{signal:AbortSignal.timeout(45000)})}finally{model.destroy()}
+ }
  return 'No language model is connected. Enable local AI for free-form questions. I can still calculate from numbers, run your ledger or look up a public topic with “search: topic”.';
 }
 
@@ -1322,6 +1358,7 @@ function askQuick(q){if(!byId('chat-send-btn').disabled){byId('chat-input').valu
 async function sendChat() {
   if(byId('chat-send-btn').disabled)return;
   const input = document.getElementById('chat-input');
+  if(byId("chat-send-btn").disabled)return;
   const text = input.value.trim();
   if(!text) return;
   input.value='';
@@ -1340,6 +1377,7 @@ async function sendChat() {
 
   let reply;
   try{reply=await chatAnswer(text)}catch(e){reply=e.message+' '+directAnswer(text)}
+  if(!document.getElementById(typingId)){sendBtn.disabled=false;return}
   document.getElementById(typingId)?.remove();
   state.chatMessages.push({ role:'model', text: reply });
   renderChat(); scrollChat();
@@ -1416,29 +1454,83 @@ function switchAuthTab(tab) {
 }
 
 const sbURL='https://qihsxdpycnwzkgshjpul.supabase.co',sbKey='sb_publishable_sh8G2-oAUImegydm8kv5mQ_7xpFZPdj';
-let session=null,cloudRows=[];
-async function sb(path,method='GET',body){
- const result=await fetch(sbURL+path,{method,headers:{apikey:sbKey,'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});
- const data=await result.json().catch(()=>null);
- if(!result.ok)throw Error(data?.msg||data?.message||data?.error_description||'Sign in again to use cloud history.');
+let session=null,cloudRows=[],renewing=null;
+const sessionKey='agentos-tab-session';
+function cacheSession(data){
+ session=data;
+ try{if(data)sessionStorage.setItem(sessionKey,JSON.stringify(data));else sessionStorage.removeItem(sessionKey)}catch{}
+}
+async function requestSB(path,method='GET',body,token){
+ const res=await fetch(sbURL+path,{method,headers:{apikey:sbKey,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});
+ const data=await res.json().catch(()=>null);
+ if(!res.ok){
+ const msg=data?.msg||data?.message||data?.error_description||'Account request failed.';
+ const error=Error(/not confirmed/i.test(msg)?'Verify your address first. Use Resend verification below if needed.':/invalid login/i.test(msg)?'Check your address and password. New accounts must finish verification first.':msg);
+ error.status=res.status;throw error
+ }
  return data;
 }
-async function authenticate(mode){
- const error=byId(mode==='signin'?'auth-error':'signup-error');error.textContent='';
- const email=byId(mode+'-email').value.trim(),password=byId(mode+'-password').value;
- if(!email||password.length<6){error.textContent='Enter an account address and a password of at least six characters.';return}
+async function renew(){
+ if(!session?.refresh_token)throw Error('Please sign in again.');
+ if(!renewing){
+ const old=session;
+ renewing=requestSB('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:old.refresh_token}).then(data=>{
+ if(session===old)cacheSession(data);
+ }).catch(e=>{if(session===old&&[400,401].includes(e.status))cacheSession(null);throw e}).finally(()=>renewing=null)
+ }
+ return renewing
+}
+async function sb(path,method='GET',body){
+ if(!session)throw Error('Please sign in first.');
+ if(session.expires_at<Date.now()/1000+90)await renew();
+ try{return await requestSB(path,method,body,session.access_token)}
+ catch(e){if(e.status!==401)throw e;await renew();return requestSB(path,method,body,session.access_token)}
+}
+function showAccount(){
+ state.user={email:session.user.email,role:'CEO',uid:session.user.id};renderSecurity();
+ byId('cloudHistory').hidden=false;switchAuthTab('signin');
+ byId('auth-success').textContent='Signed in. View private reviews under Reports.';
+ byId('header-email').textContent=session.user.email;
+}
+async function resumeSession(){
+ const hash=new URLSearchParams(location.hash.slice(1));
  try{
- const data=await sb(mode==='signin'?'/auth/v1/token?grant_type=password':'/auth/v1/signup','POST',{email,password});
- byId(mode+'-password').value='';
- if(!data.access_token){error.textContent='Check your account verification instructions before signing in.';return}
- session=data;state.user={email:data.user.email,role:'CEO',uid:data.user.id};renderSecurity();
- byId('cloudHistory').hidden=false;byId('auth-success').textContent='Signed in for this tab. Open Reports for private history.';
- await listCloud();
+ if(hash.has('access_token')||hash.has('error_description')){
+ history.replaceState(null,'',location.pathname);
+ if(hash.has('error_description'))throw Error(hash.get('error_description'));
+ const access_token=hash.get('access_token');
+ const user=await requestSB('/auth/v1/user','GET',null,access_token);
+ cacheSession({user,access_token,refresh_token:hash.get('refresh_token'),expires_at:Date.now()/1000+Number(hash.get('expires_in')||3600)});
+ }else{
+ const raw=sessionStorage.getItem(sessionKey);if(!raw)return;
+ session=JSON.parse(raw);session.user=await sb('/auth/v1/user');
+ }
+ showAccount();await listCloud();
+ }catch(e){byId('auth-error').textContent=e.message;setStatus('Session unavailable. Open Security to sign in again.')}
+}
+async function authenticate(mode){
+ const error=byId(mode==='signin'?'auth-error':'signup-error');
+ const email=byId(mode+'-email').value.trim(),password=byId(mode+'-password').value;
+ if(!email||!password){error.textContent='Enter your address and password.';return}
+ if(session){error.textContent='Sign out first to change accounts.';return}
+ error.textContent='Connecting…';
+ try{
+ const data=await requestSB(mode==='signin'?'/auth/v1/token?grant_type=password':'/auth/v1/signup?redirect_to='+encodeURIComponent(location.origin+'/'),'POST',{email,password});
+ byId(mode+'-password').value='';error.textContent='';
+ if(!data.access_token){switchAuthTab('signin');byId('signin-email').value=email;byId('auth-success').textContent='Check your inbox and spam folder. Open the confirmation link, then return here and sign in.';return}
+ cacheSession(data);showAccount();await listCloud()
  }catch(e){error.textContent=e.message}
+}
+async function resendVerification(){
+ const email=byId('signin-email').value.trim(),out=byId('auth-error');
+ if(!email)return out.textContent='Enter your address first.';
+ const btn=byId('resend');btn.disabled=true;
+ try{await requestSB('/auth/v1/resend?redirect_to='+encodeURIComponent(location.origin+'/'),'POST',{type:'signup',email});out.textContent='If verification is pending, check your inbox and spam folder. Return here after confirming.'}
+ catch(e){out.textContent=e.message}finally{setTimeout(()=>btn.disabled=false,60000)}
 }
 function signIn(){return authenticate('signin')}
 function signUp(){return authenticate('signup')}
-async function signOut(){try{if(session)await sb('/auth/v1/logout?scope=local','POST')}finally{session=null;location.reload()}}
+async function signOut(){try{if(session)await sb('/auth/v1/logout?scope=local','POST')}finally{cacheSession(null);location.reload()}}
 async function listCloud(){
  if(!session)return;
  const status=byId('cloudMessage');
@@ -1481,6 +1573,8 @@ function roleDesc(id) {
 // INIT
 // ═══════════════════════════════════════════════════════════
 (function init() {
+  resumeSession();
+  for(const mode of ['signin','signup'])byId(mode+'-password').addEventListener('keydown',e=>{if(e.key==='Enter')authenticate(mode)});
   checkServices();
   historyMenu();
   byId('startDate').value=new Date().toISOString().slice(0,10);

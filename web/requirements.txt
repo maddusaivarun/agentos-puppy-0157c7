@@ -3,3 +3,4 @@ pypdf>=6.1,<7
 openpyxl==3.1.5
 defusedxml==0.7.1
 httpx==0.28.1
+nemo-relay==1.0.1
