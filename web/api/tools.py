@@ -75,15 +75,19 @@ def load_model():
     if not path.exists():
         url='https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf'
         digest=hashlib.sha256()
-        with tempfile.NamedTemporaryFile(dir=path.parent) as f:
+        import shutil
+        ram=shutil.disk_usage(path.parent).free<500000000 and hasattr(os,'memfd_create')
+        with (os.fdopen(os.memfd_create('qwen'),'wb') if ram else tempfile.NamedTemporaryFile(dir=path.parent)) as f:
             with httpx.stream('GET',url,follow_redirects=True,timeout=30) as response:
                 response.raise_for_status()
                 for chunk in response.iter_bytes(1024*1024):
-                    if f.tell()+len(chunk)>460000000:raise ValueError()
+                    if f.tell()+len(chunk)>491400032:raise ValueError()
                     digest.update(chunk)
                     f.write(chunk)
             if digest.hexdigest()!=_digest:raise ValueError('weight integrity')
             f.flush()
+            if ram:
+                return Llama(model_path=f'/proc/self/fd/{f.fileno()}',chat_format='chatml',n_ctx=2048,n_threads=2,n_threads_batch=2,verbose=False)
             os.link(f.name,path)
     return Llama(model_path=str(path),chat_format='chatml',n_ctx=2048,n_threads=2,n_threads_batch=2,verbose=False)
 

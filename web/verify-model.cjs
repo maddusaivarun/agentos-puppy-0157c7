@@ -20,7 +20,7 @@ if hashlib.sha256(blob).hexdigest()!='9a27213ff2b65614f3a25d87cf1721829588ed4756
     raise ValueError('Unexpected llama.cpp package')
 with zipfile.ZipFile(io.BytesIO(blob)) as wheel:
     for name in wheel.namelist():
-        if name.startswith(('llama_cpp/', 'llama_cpp_python.libs/','llama_cpp_python-0.3.38.dist-info/')) and not name.endswith('.so.1.0.0') or name.startswith('llama_cpp_python.libs/'):
+        if name.startswith(('llama_cpp/', 'llama_cpp_python.libs/','llama_cpp_python-0.3.38.dist-info/')) and not (name.startswith('llama_cpp/lib/') and name.endswith('.so.1.0.0')):
             wheel.extract(name, 'inference')
 `],{stdio:'inherit'})
 }
