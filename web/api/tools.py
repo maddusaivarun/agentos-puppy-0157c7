@@ -63,3 +63,14 @@ async def tools(req:Request):
             if not parts or data.get('status')!='completed' or kind=='search' and not urls:raise ValueError()
             return JSONResponse({'text':'\n'.join(p['text'] for p in parts)+(' \n'+'\n'.join(urls) if urls else '')},headers={'Cache-Control':'no-store'})
     except Exception:raise HTTPException(502,'Provider unavailable or response incomplete. Check the model and credits.')
+
+@app.get('/api/reference')
+async def reference(q:str):
+    if not 2<=len(q.strip())<=140:raise HTTPException(400,'Enter 2–140 characters')
+    try:
+        from urllib.parse import quote
+        async with httpx.AsyncClient(timeout=10,headers={'User-Agent':'AgentOS/1.0 (https://github.com/maddusaivarun/agentos-puppy-0157c7)'}) as client:
+            response=await client.get('https://en.wikipedia.org/w/rest.php/v1/search/page',params={'q':q,'limit':4})
+            response.raise_for_status()
+            return [{'title':p['title'],'url':'https://en.wikipedia.org/wiki/'+quote(p['key'],safe=''),'description':p.get('description') or ''} for p in response.json()['pages']]
+    except Exception:raise HTTPException(502,'Reference search temporarily unavailable.')

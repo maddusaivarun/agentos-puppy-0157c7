@@ -539,6 +539,8 @@
 <button class="btn btn-ghost" onclick="loadExample()">Load example</button> <input type="file" accept=".csv" onchange="importData(this.files[0]);this.value=''" style="max-width:100%">
 <br>Monthly CSV · INR · Include ad spend in cost · Use new customers from these leads
 <textarea id="ledger" aria-label="Monthly CSV" style="display:block;background:#10121e;color:#cae7ff;width:100%;padding:10px;border:1px solid #39405b;border-radius:8px" rows="5" placeholder="month,revenue,cost,ad_spend,leads,customers"></textarea>
+<input id="referenceQ" maxlength="140" class="command-input" placeholder="Public Wikipedia topic only">
+<button class="btn btn-ghost" onclick="references()">Search Wikipedia</button><div id="references"></div>
 <div id="serviceStatus" role="status">Checking services…</div>
 <label>Import XLSX ledger or PDF / DOCX evidence · sends file to the server for extraction, up to 2.5 MB
 <input type="file" id="uploadDocs" disabled accept=".xlsx,.pdf,.docx" onchange="extractUpload(this)"></label>
@@ -548,8 +550,9 @@
 <textarea id="notes" maxlength="12000" placeholder="Paste document excerpts" style="width:100%;background:#10121e;color:white;padding:8px"></textarea><br>Plan start <input type="date" id="startDate"> · Confirm only verified controls<br>
 <label><input class="controlCheck" type="checkbox" value="Contact consent"> Contact consent</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Opt-out process"> Opt-out process</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Access review"> Access review</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Retention policy"> Retention policy</label> &nbsp;
 <br><label><input id="localAI" type="checkbox"> Optional specialist reviews with an installed browser AI model</label>
-<br>Run while this page stays open <input type="datetime-local" id="due">
+<br>Local Execute needs an open tab. Cloud jobs run independently. Start time <input type="datetime-local" id="due">
 <label><input type="checkbox" id="saveRun"> Save report on this device</label>
+<br><button class="btn btn-ghost" onclick="queueCloud()">Save &amp; run in cloud</button> Upload objective, monthly ledger and checks for scheduled rule-based review. No documents or AI calls.
 </div></details>
 <button hidden id="stopRun" onclick="controller?.abort()">Cancel</button>
 <span class="quick-cmd" onclick="loadExample()">Load example</span>
@@ -583,7 +586,12 @@
           <div id="compliance-label" style="font-size:11px;color:var(--text-muted);margin-top:6px">Self-reported controls</div>
         </div>
       </div>
-      <div class="sync-banner">
+      <div id="cloudHistory" hidden class="card" style="margin:12px 0"><b>Private cloud reviews</b>
+<button class="btn btn-ghost" onclick="listCloud()">Refresh</button>
+<select style="max-width:100%" id="cloudSelect" onchange="showCloud()"><option value="">Select a review</option></select>
+<button class="btn btn-ghost" onclick="removeCloud()">Delete / cancel</button>
+<div id="cloudMessage"></div><pre style="white-space:pre-wrap;overflow-wrap:anywhere" id="cloudDetails"></pre></div>
+<div class="sync-banner">
         <span id="sync-status">Run a workflow to export</span>
         <button class="btn-sync btn" onclick="exportReports()" id="sync-btn">Export TXT</button>
       </div>
@@ -592,7 +600,7 @@
 <button class="btn btn-ghost" onclick="clearSaved()">Clear saved reviews</button>
 <button class="btn btn-ghost" onclick="print()">Print / PDF</button>
 <button class="btn btn-ghost" onclick="calendar()">Calendar (.ics)</button>
-<button class="btn btn-ghost" onclick="openDraft()">Open email draft</button>
+
 <button class="btn btn-ghost" onclick="exportJSON()">Export JSON</button></div><div id="reports-list">
         <div class="empty-state"><div class="empty-icon">📁</div><div>No reports yet. Run a workflow in the Overview tab.</div></div>
       </div>
@@ -624,7 +632,7 @@
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start;flex-wrap:wrap">
         <div class="auth-card">
           <div class="auth-title">🔐 Authentication</div>
-          <div class="auth-subtitle">Sign in or create an account to unlock role-based access control.</div>
+          <div class="auth-subtitle">Private Supabase history · Sign in for this tab. Sign-up may require account verification. Local roles are illustrative.</div>
           <div class="auth-tabs">
             <button class="auth-tab active" id="tab-signin" onclick="switchAuthTab('signin')">Sign In</button>
             <button class="auth-tab" id="tab-signup" onclick="switchAuthTab('signup')">Sign Up</button>
@@ -651,28 +659,8 @@
               <label class="form-label">PASSWORD</label>
               <input class="form-input" id="signup-password" type="password" placeholder="Create password"/>
             </div>
-            <div class="form-group">
-              <label class="form-label">SELECT ROLE</label>
-              <select class="form-select" id="signup-role">
-                <option value="CEO">CEO — Full access</option>
-                <option value="Finance">Finance — Financial workflows</option>
-                <option value="Marketing">Marketing — Growth campaigns</option>
-                <option value="Data Analyst">Data Analyst — Analytics</option>
-                <option value="Compliance">Compliance — Audits</option>
-                <option value="Project Manager">Project Manager — Roadmaps</option>
-                <option value="Communication">Communication — Outreach</option>
-              </select>
-            </div>
             <button class="btn btn-primary" style="width:100%;margin-top:8px;justify-content:center" onclick="signUp()">Create Account</button>
             <div class="error-msg" id="signup-error"></div>
-          </div>
-          <div class="divider"></div>
-          <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">DEMO ACCOUNTS · Local role simulation only. Use demo credentials.</div>
-          <div style="display:flex;flex-wrap:wrap;gap:6px">
-            <span class="quick-cmd" onclick="fillDemo('ceo@agentos.co')">ceo@</span>
-            <span class="quick-cmd" onclick="fillDemo('finance@agentos.co')">finance@</span>
-            <span class="quick-cmd" onclick="fillDemo('analyst@agentos.co')">analyst@</span>
-            <span class="quick-cmd" onclick="fillDemo('compliance@agentos.co')">compliance@</span>
           </div>
         </div>
         <div>
@@ -707,16 +695,6 @@ const AGENTS = [
   { id:'PROJECT_MANAGER',name:'Project Manager Agent',   role:'Roadmaps & Sprints',color:'#60a5fa',icon:'📅' },
   { id:'COMPLIANCE',     name:'Compliance Agent',        role:'Audits & Policies',color:'#f87171', icon:'🛡️' }
 ];
-
-const SIMULATED_USERS = {
-  'ceo@agentos.co':         { role:'CEO',             pass:'demo' },
-  'finance@agentos.co':     { role:'Finance',         pass:'demo' },
-  'marketing@agentos.co':   { role:'Marketing',       pass:'demo' },
-  'analyst@agentos.co':     { role:'Data Analyst',    pass:'demo' },
-  'comms@agentos.co':       { role:'Communication',   pass:'demo' },
-  'pm@agentos.co':          { role:'Project Manager', pass:'demo' },
-  'compliance@agentos.co':  { role:'Compliance',      pass:'demo' }
-};
 
 let state = {
   user: { email: 'guest@agentos.co', role: 'CEO', uid: 'guest-001' },
@@ -964,11 +942,20 @@ function calendar(){
  });
  const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//AgentOS//Planning//EN',...entries,'END:VCALENDAR',''].join('\r\n')],{type:'text/calendar'}));link.download='AgentOS-plan.ics';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
-function openDraft(){
- const draft=state.reports.find(r=>r.id==='COMMUNICATION');
- if(!draft)return;
- const body=draft.content.split('On-device AI suggestions')[0].split('Cloud review')[0];
- location.href='mailto:?subject='+encodeURIComponent('AgentOS internal review')+'&body='+encodeURIComponent(body);
+async function references(){
+ const box=byId('references'),q=byId('referenceQ').value.trim();
+ box.textContent='Searching…';
+ try{
+ const r=await fetch('/api/reference?q='+encodeURIComponent(q));const rows=await r.json();
+ if(!r.ok)throw Error(rows.detail||'Search unavailable');
+ box.textContent=rows.length?'Select a source to add to your notes.':'No results';
+ for(const row of rows){
+ const div=document.createElement('div'),a=document.createElement('a'),btn=document.createElement('button');
+ a.href=row.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=row.title;a.style.color='#7dd3fc';
+ btn.textContent='Add to notes';btn.className='btn btn-ghost';btn.onclick=()=>{byId('notes').value+='\n'+row.title+' '+row.description+' '+row.url;btn.disabled=true};
+ div.append(a,' ',btn);box.append(div);
+ }
+ }catch(e){box.textContent=e.message}
 }
 async function checkServices(){
  try{
@@ -1352,60 +1339,58 @@ function switchAuthTab(tab) {
   document.getElementById('auth-success').textContent='';
 }
 
-function fillDemo(email) {
-  document.getElementById('signin-email').value = email;
-  document.getElementById('signin-password').value = 'demo';
+const sbURL='https://qihsxdpycnwzkgshjpul.supabase.co',sbKey='sb_publishable_sh8G2-oAUImegydm8kv5mQ_7xpFZPdj';
+let session=null,cloudRows=[];
+async function sb(path,method='GET',body){
+ const result=await fetch(sbURL+path,{method,headers:{apikey:sbKey,'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});
+ const data=await result.json().catch(()=>null);
+ if(!result.ok)throw Error(data?.msg||data?.message||data?.error_description||'Sign in again to use cloud history.');
+ return data;
 }
-
-async function signIn() {
-  const email = document.getElementById('signin-email').value.trim().toLowerCase();
-  const pass = document.getElementById('signin-password').value;
-  const errEl = document.getElementById('auth-error');
-  const sucEl = document.getElementById('auth-success');
-  errEl.textContent=''; sucEl.textContent='';
-  if(!email||!pass) { errEl.textContent='Please enter email and password.'; return; }
-  const btn = document.getElementById('signin-btn');
-  btn.innerHTML='<span class="spinner"></span> Signing in…'; btn.disabled=true;
-  await sleep(900);
-  const user = SIMULATED_USERS[email];
-  if(user && (pass===user.pass || pass.length>=4)) {
-    state.user = { email, role:user.role, uid:'uid-'+btoa(email) };
-  } else if(pass.length>=4) {
-    state.user = { email, role:'Data Analyst', uid:'uid-'+btoa(email) };
-  } else {
-    btn.innerHTML='Sign In'; btn.disabled=false;
-    errEl.textContent='Invalid credentials. Try "demo" as password.'; return;
-  }
-  localStorage.setItem('agentos_user', JSON.stringify(state.user));
-  sucEl.textContent='✅ Signed in as '+state.user.role;
-  btn.innerHTML='Sign In'; btn.disabled=false;
-  renderSecurity();
+async function authenticate(mode){
+ const error=byId(mode==='signin'?'auth-error':'signup-error');error.textContent='';
+ const email=byId(mode+'-email').value.trim(),password=byId(mode+'-password').value;
+ if(!email||password.length<6){error.textContent='Enter an account address and a password of at least six characters.';return}
+ try{
+ const data=await sb(mode==='signin'?'/auth/v1/token?grant_type=password':'/auth/v1/signup','POST',{email,password});
+ byId(mode+'-password').value='';
+ if(!data.access_token){error.textContent='Check your account verification instructions before signing in.';return}
+ session=data;state.user={email:data.user.email,role:'CEO',uid:data.user.id};renderSecurity();
+ byId('cloudHistory').hidden=false;byId('auth-success').textContent='Signed in for this tab. Open Reports for private history.';
+ await listCloud();
+ }catch(e){error.textContent=e.message}
 }
-
-function signUp() {
-  const email = document.getElementById('signup-email').value.trim().toLowerCase();
-  const pass = document.getElementById('signup-password').value;
-  const role = document.getElementById('signup-role').value;
-  const errEl = document.getElementById('signup-error');
-  errEl.textContent='';
-  if(!email||!pass||!role) { errEl.textContent='All fields required.'; return; }
-  if(pass.length<4) { errEl.textContent='Password must be at least 4 characters.'; return; }
-  state.user = { email, role, uid:'uid-'+btoa(email) };
-  localStorage.setItem('agentos_user', JSON.stringify(state.user));
-  switchAuthTab('signin');
-  document.getElementById('auth-success').textContent='✅ Account created as '+role+'. You are now signed in.';
-  renderSecurity();
+function signIn(){return authenticate('signin')}
+function signUp(){return authenticate('signup')}
+async function signOut(){try{if(session)await sb('/auth/v1/logout?scope=local','POST')}finally{session=null;location.reload()}}
+async function listCloud(){
+ if(!session)return;
+ const status=byId('cloudMessage');
+ try{
+ cloudRows=await sb('/rest/v1/agent_reviews?select=id,goal,due,outcome&order=created.desc&limit=30');
+ const menu=byId('cloudSelect');menu.options.length=1;
+ cloudRows.forEach((r,i)=>menu.add(new Option((r.outcome?'Ready':'Queued')+' · '+r.goal+' · '+new Date(r.due).toLocaleString(),i)));
+ status.textContent=cloudRows.length+' private reviews. Refresh to check queued work.';
+ }catch(e){status.textContent=e.message}
 }
-
-function signOut() {
-  state.user = { email:'guest@agentos.co', role:'CEO', uid:'guest-001' };
-  localStorage.removeItem('agentos_user');
-  renderSecurity();
+function showCloud(){
+ const row=cloudRows[byId('cloudSelect').value];
+ byId('cloudDetails').textContent=row?JSON.stringify(row.outcome||{scheduled:row.due},null,2):'';
 }
-
-// ═══════════════════════════════════════════════════════════
-// MOCK RESPONSES
-// ═══════════════════════════════════════════════════════════
+async function queueCloud(){
+ if(!session){document.querySelector('[data-tab=security]').click();byId('auth-error').textContent='Sign in first, then return to Overview.';return}
+ try{
+ const goal=byId('objective-input').value.trim();if(!goal)throw Error('Enter an objective.');
+ const rows=parseRows(byId('ledger').value),checks=[...document.querySelectorAll('.controlCheck')].map(c=>c.checked);
+ const due=byId('due').value?new Date(byId('due').value):new Date();
+ await sb('/rest/v1/agent_reviews','POST',{goal,due:due.toISOString(),payload:{rows,checks}});
+ setStatus('Saved to your account. Check Reports after the next minute.');await listCloud();
+ }catch(e){setStatus(e.message)}
+}
+async function removeCloud(){
+ const row=cloudRows[byId('cloudSelect').value];if(!row||!confirm('Delete this private review and cancel it if pending?'))return;
+ try{await sb('/rest/v1/agent_reviews?id=eq.'+encodeURIComponent(row.id),'DELETE');byId('cloudDetails').textContent='';await listCloud()}catch(e){byId('cloudMessage').textContent=e.message}
+}
 function sleep(ms) { return new Promise(r=>setTimeout(r,ms)); }
 function escHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br/>'); }
 function agentColor(id) { return AGENTS.find(a=>a.id===id)?.color||'#fff'; }
@@ -1423,9 +1408,6 @@ function roleDesc(id) {
   checkServices();
   historyMenu();
   byId('startDate').value=new Date().toISOString().slice(0,10);
-  // Restore user from localStorage
-  const saved = localStorage.getItem('agentos_user');
-  if(saved) { try { state.user = JSON.parse(saved); } catch(e) {} }
   document.getElementById('header-email').textContent = state.user.email;
   document.getElementById('header-role').textContent = state.user.role;
 

@@ -11,3 +11,6 @@ See backend/README.md for the separate single-owner Python service with SQLite, 
 
 ## Tests
 Run node check.cjs from web/ and python -m unittest from backend/.  For hosted API tests run PYTHONPATH=web python test_cloud.py from the repository root with backend dependencies installed. Tests use no live provider credentials.
+
+## Cloud reviews
+Sign in under Security. Registration may require Supabase account verification. In Overview, expand Monthly data, set an optional time and select Save & run in cloud. Reports → Refresh lists private results. The one-minute database job processes one-time analytical reviews, independent of your tab. It receives only the goal, monthly figures and self-reported checks. The separate Execute button remains local. Public reference search sends only the topic to Wikipedia. No outbound email delivery is enabled on the web app. The SQL in cloud.sql has already been applied to the connected Supabase project.
