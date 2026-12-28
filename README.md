@@ -29,3 +29,4 @@ Validate the review instructions with skillevaluator validate skills/agentos-rev
 
 ## OpenAI chat activation
 In Vercel project settings add OPENAI_API_KEY and AGENTOS_TOKEN as sensitive Production environment variables. Use an independent random owner token. Keep both out of Git. Redeploy. In Chat expand Chat settings, enter the owner token and verify access. Enable cloud chat to send messages to the provider. The check tests model metadata access, not quota. Send a short question to test actual inference. Disconnect clears both token inputs. Specialist reviews are separately opt-in in Overview. With cloud chat enabled the provider receives recent messages, current reports and matching evidence. The browser never needs the OpenAI key.
+Production accepts the sensitive variable sai as a fallback for OPENAI_API_KEY. The production build checks model metadata without sending prompts.

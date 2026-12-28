@@ -56,9 +56,12 @@ def extract(kind,raw):
             else:raise ValueError()
     if not text.strip():raise ValueError()
     return {'notes':text[:12000],'truncated':len(text)>12000}
+def provider_key():
+    return (os.getenv('OPENAI_API_KEY') or os.getenv('sai') or '').strip()
+
 def status():
     nv=bool(os.getenv('NVIDIA_API_KEY') and os.getenv('NVIDIA_MODEL'))
-    return {'relay':True,'documents':True,'cloudAI':bool((os.getenv('OPENAI_API_KEY') or nv) and os.getenv('AGENTOS_TOKEN')),'provider':'OpenAI' if os.getenv('OPENAI_API_KEY') else 'NVIDIA' if nv else None,'search':bool(os.getenv('OPENAI_API_KEY') and os.getenv('AGENTOS_TOKEN'))}
+    return {'relay':True,'documents':True,'cloudAI':bool((provider_key() or nv) and os.getenv('AGENTOS_TOKEN')),'provider':'OpenAI' if provider_key() else 'NVIDIA' if nv else None,'search':bool(provider_key() and os.getenv('AGENTOS_TOKEN'))}
 @app.post('/api/tools')
 async def tools(req:Request):
     kind=req.query_params.get('kind')
@@ -74,7 +77,7 @@ async def tools(req:Request):
         async with httpx.AsyncClient(timeout=15) as client:
             try:
                 from urllib.parse import quote
-                check=await client.get('https://api.openai.com/v1/models/'+quote(os.getenv('OPENAI_MODEL','gpt-4.1-mini'),safe=''),headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']})
+                check=await client.get('https://api.openai.com/v1/models/'+quote(os.getenv('OPENAI_MODEL','gpt-4.1-mini'),safe=''),headers={'Authorization':'Bearer '+provider_key()})
             except httpx.HTTPError:raise HTTPException(502,'Cannot reach OpenAI. Try again.')
         if check.status_code==401:raise HTTPException(502,'OpenAI rejected the server key.')
         if not check.is_success:raise HTTPException(502,'Cannot verify model access. Check API key permissions and OPENAI_MODEL.')
@@ -92,7 +95,7 @@ async def tools(req:Request):
                 if not answer:raise ValueError()
                 return JSONResponse({'text':answer},headers={'Cache-Control':'no-store'})
             if not status()['search']:raise ValueError()
-            res=await client.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']},json=payload)
+            res=await client.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+provider_key()},json=payload)
             res.raise_for_status()
             data=res.json()
             parts=[p for m in data['output'] for p in m.get('content',[]) if p.get('type')=='output_text']

@@ -37,3 +37,9 @@ with patch.dict(os.environ,clear=True,OPENAI_API_KEY='provider-fixture',AGENTOS_
             ans=c.post('/api/tools?kind=ask',headers=headers,json={'question':'Hi'})
             assert expected in ans.json()['detail']
 print('OpenAI mock tests passed')
+with patch.dict(os.environ,clear=True,sai='  fixture  ',AGENTOS_TOKEN='owner-fixture'):
+    assert c.get('/api/tools').json()['provider']=='OpenAI'
+    with patch('httpx.AsyncClient.get',new_callable=AsyncMock,return_value=httpx.Response(200)) as call:
+        assert c.post('/api/tools?kind=connect',headers=headers,json={}).status_code==200
+        assert call.call_args.kwargs['headers']['Authorization']=='Bearer fixture'
+print('Production alias test passed')
