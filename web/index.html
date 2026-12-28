@@ -483,6 +483,12 @@
   @media(max-width:600px) { .reports-top { grid-template-columns: 1fr; } .card-grid { grid-template-columns: 1fr; } }
 @media print{.report-body{display:block!important;max-height:none!important}.tab-pane:not(#pane-reports),nav,header,button,select{display:none!important}#pane-reports{display:block!important}body,body *{background:white!important;color:black!important;overflow:visible!important}}
 @media(max-width:760px){#pane-security>div{grid-template-columns:minmax(0,1fr)!important}.chat-container{min-height:560px}.chat-input-bar{flex-shrink:0}#chat-input{min-width:0}}
+#chatControls [hidden]{display:none!important}
+#cloudPanel{max-height:30vh;overflow-y:auto;line-height:1.5}
+#chatConnection{color:#c9afff;font-size:14px;font-weight:600}
+#chatToken{margin:6px 0;font-size:16px}
+#chat-messages{min-height:120px}
+@media(max-width:760px){.chat-container{height:auto;min-height:70dvh}#chat-messages{flex:auto;max-height:44dvh}.chat-header{padding:12px}}
 </style>
 </head>
 <body>
@@ -620,12 +626,12 @@
           </div>
           <button class="btn btn-ghost" style="padding:6px 12px;font-size:12px" onclick="clearChat()">🗑 Clear</button>
         </div>
-        <div style="padding:10px 16px;font-size:12px;color:var(--text-sec)"><details style="margin-bottom:8px"><summary style="cursor:pointer" id="chatConnection">AI connection</summary>
+        <div style="padding:10px 16px;font-size:12px;color:var(--text-sec)"><details id="cloudPanel" style="margin-bottom:8px"><summary style="cursor:pointer" id="chatConnection">AI connection</summary>
 <div id="chatSetup" role="status">Checking server configuration…</div>
 <div hidden id="chatControls"><input type="password" id="chatToken" placeholder="AgentOS owner token only" autocomplete="off" class="form-input">
-<button class="btn btn-ghost" id="connectAI" onclick="connectAI()">Verify OpenAI access</button>
-<label><input id="useChatAI" type="checkbox"> Use cloud AI for chat. Sends questions, recent context, report text and relevant excerpts. API charges may apply.</label>
-<button class="btn btn-ghost" onclick="disconnectAI()">Disconnect</button></div></details>
+<button class="btn btn-ghost" id="connectAI" onclick="connectAI()">Connect &amp; enable OpenAI chat</button>
+<input id="useChatAI" type="checkbox" hidden><div>When connected, chat sends your questions, recent context and report excerpts to the provider. API charges may apply.</div>
+<button class="btn btn-ghost" id="disconnectButton" onclick="disconnectAI()">Disconnect</button></div></details>
 <button class="btn btn-ghost" onclick="enableModel()">Enable local AI</button> <span id="modelStatus">Optional download · several hundred MB · use Wi-Fi</span>
 <div class="quick-cmds"><button class="quick-cmd" onclick="askQuick('run example')">Run example</button><button class="quick-cmd" onclick="askQuick('run analysis')">Analyze CSV</button><button class="quick-cmd" onclick="askQuick('help')">Help</button></div></div><div id="chat-messages"></div>
         <div class="chat-input-bar">
@@ -912,14 +918,28 @@ function ownerToken(){
  if(!token||/^(sk-|nvapi-)/i.test(token))throw Error('Enter your AgentOS owner token in Chat. Keep provider keys in Vercel.');
  return token;
 }
+let chatProvider='';
+function connectionView(on){
+ byId('useChatAI').checked=on;
+ byId('chatConnection').textContent=on?chatProvider+' chat enabled • Settings':chatProvider+' is off • Connect here';
+ byId('chatToken').hidden=on;byId('connectAI').hidden=on;byId('disconnectButton').hidden=!on;
+ byId('cloudPanel').open=!on;
+}
 function disconnectAI(){
+ connectionView(false);
  for(const id of ['access','chatToken'])byId(id).value='';
  for(const id of ['useChatAI','cloudReview'])byId(id).checked=false;
  byId('chatSetup').textContent='Disconnected. Owner token removed from this page.';
 }
 async function connectAI(){
  const btn=byId('connectAI');btn.disabled=true;
- try{byId('chatSetup').textContent=(await service('connect',{},AbortSignal.timeout(20000))).text}
+ try{
+ ownerToken();
+ if(chatProvider==='OpenAI')await service('connect',{},AbortSignal.timeout(20000));
+ connectionView(true);
+ byId('chatSetup').textContent='Chat enabled for this tab. Send a message to test generation.';
+ byId('chat-input').focus()
+ }
  catch(e){byId('chatSetup').textContent=e.message}
  finally{btn.disabled=false}
 }
@@ -988,7 +1008,12 @@ async function checkServices(){
  byId('uploadDocs').disabled=false;
  byId('chatConnection').textContent=info.cloudAI?info.provider+' • Chat settings':'Cloud AI setup · local tools available';
  byId('chatSetup').textContent=info.cloudAI?'Owner token required. Never paste an API key here.':'The site owner needs to set OPENAI_API_KEY and AGENTOS_TOKEN in Vercel and redeploy.';
- byId('chatControls').hidden=!info.cloudAI;byId('connectAI').hidden=info.provider!=='OpenAI';
+ byId('chatControls').hidden=!info.cloudAI;if(info.cloudAI){
+ chatProvider=info.provider;connectionView(false);
+ byId('connectAI').textContent='Connect & enable '+chatProvider+' chat';
+ byId('chatSetup').textContent='Paste AGENTOS_TOKEN from Vercel below. Keep your API key private.';
+ byId('chatToken').addEventListener('keydown',e=>{if(e.key==='Enter')connectAI()});
+ }
  byId('cloudConfig').hidden=!info.cloudAI;byId('publicTopic').hidden=!info.search;
  byId('serviceStatus').textContent=info.cloudAI?info.provider+' configured. Owner token required.':'Document service ready. Cloud AI and web search require server credentials.';
  }catch{byId('chatSetup').textContent='Could not reach the AI service.';byId('serviceStatus').textContent='Document server unavailable. CSV and pasted notes work locally.'}
@@ -1380,7 +1405,11 @@ async function chatAnswer(text){
  const model=await LanguageModel.create();
  try{return 'On-device AI • '+await model.prompt(JSON.stringify({context,excerpts,question:text.slice(0,800)}),{signal:AbortSignal.timeout(45000)})}finally{model.destroy()}
  }
- return 'No language model is connected. Enable local AI for free-form questions. I can still calculate from numbers, run your ledger or look up a public topic with “search: topic”.';
+ if(chatProvider){
+ byId('cloudPanel').open=true;
+ return chatProvider+' is available but switched off. Enter AGENTOS_TOKEN above, tap Connect & enable, then resend your question. No local download is required.';
+ }
+ return 'Cloud AI is unavailable. Try Enable local AI, Run example or a calculation.';
 }
 
 function askQuick(q){if(!byId('chat-send-btn').disabled){byId('chat-input').value=q;sendChat()}}
