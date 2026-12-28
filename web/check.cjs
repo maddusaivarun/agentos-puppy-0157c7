@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict')
+const {skills,parseRows,sample}=require('./skills.js')
+const checks=['Consent','Opt-out','Access review','Retention'].map(value=>({value,checked:false}))
+const result=skills(parseRows(sample),'Grow',checks,'2026-12-28')
+assert.equal(Object.keys(result.reports).length,7)
+assert.match(result.reports.FINANCE[1],/52,000/)
+assert.match(result.reports.MARKETING[1],/9.81%/)
+assert.match(result.reports.CEO[1],/Hold outreach/)
+assert.equal(result.score,0)
+assert.throws(()=>parseRows(sample.replace('2026-02','2026-04')))
+const zero='month,revenue,cost,ad_spend,leads,customers\n2026-01,0,0,0,0,0\n2026-02,0,0,0,0,0'
+assert.match(skills(parseRows(zero),'Test',checks,'2026-12-28').reports.FINANCE[1],/unavailable/)
+console.log('Web skill tests passed')
