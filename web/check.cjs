@@ -1,13 +1,24 @@
-const assert=require('node:assert/strict')
-const {skills,parseRows,sample}=require('./skills.js')
-const checks=['Consent','Opt-out','Access review','Retention'].map(value=>({value,checked:false}))
-const result=skills(parseRows(sample),'Grow',checks,'2026-12-28')
-assert.equal(Object.keys(result.reports).length,7)
-assert.match(result.reports.FINANCE[1],/52,000/)
-assert.match(result.reports.MARKETING[1],/9.81%/)
-assert.match(result.reports.CEO[1],/Hold outreach/)
-assert.equal(result.score,0)
-assert.throws(()=>parseRows(sample.replace('2026-02','2026-04')))
-const zero='month,revenue,cost,ad_spend,leads,customers\n2026-01,0,0,0,0,0\n2026-02,0,0,0,0,0'
-assert.match(skills(parseRows(zero),'Test',checks,'2026-12-28').reports.FINANCE[1],/unavailable/)
-console.log('Web skill tests passed')
+const assert=require('node:assert/strict'),vm=require('node:vm');
+const src=require('fs').readFileSync('index.html','utf8').split('<script>')[1].split('</script>')[0];
+new vm.Script(src);
+const el={},checks=[{value:'Consent',checked:false}];
+const document={querySelectorAll:s=>s==='.controlCheck'?checks:[],getElementById:id=>el[id]??={style:{},classList:{toggle(){}}},querySelector:()=>({click(){}})};
+const ctx={document,localStorage:{getItem:()=>null},AbortController,setTimeout,clearTimeout,console,assert};
+vm.runInNewContext(src.split('(function init()')[0]+`
+drawWorkflowGraph=()=>{};toggleReport=()=>{};setStatus=m=>globalThis.message=m;
+(async()=>{
+loadExample();byId('startDate').value='2026-12-30';await startWorkflow();
+assert.equal(state.reports.length,7,message);
+assert.match(getChatReply('finance'),/52,000/);
+assert.match(getChatReply('marketing'),/9.81%/);
+assert.match(getChatReply('plan'),/2027-01-02/);
+assert.match(getChatReply('summary'),/Hold outreach/);
+assert.throws(()=>parseRows(sample.replace('02,','04,')));
+assert.throws(()=>parseRows(sample.replace('150,12','150,151')));
+const z=parseRows(sample.split('80000')[0]+'0,0,0,0,0\\n2026-02,0,0,0,0,0');
+assert.match(skills(z,'test',document.querySelectorAll('.controlCheck'),'2026-01-01').reports.FINANCE[1],/unavailable/);
+let calls=0;globalThis.LanguageModel={availability:async()=>'available',create:async()=>({prompt:async()=>String(++calls),destroy(){}})};
+byId('localAI').checked=true;await startWorkflow();assert.equal(calls,7,message);
+const old=state.reports;const run=startWorkflow();controller.abort();await run;assert.equal(state.reports,old);
+console.log('Passed');
+})()`,ctx)
