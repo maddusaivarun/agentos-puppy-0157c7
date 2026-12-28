@@ -5,4 +5,4 @@ defusedxml==0.7.1
 httpx==0.28.1
 nemo-relay==1.0.1
 
-llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38/llama_cpp_python-0.3.38-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.18/llama_cpp_python-0.3.18-cp312-cp312-linux_x86_64.whl
