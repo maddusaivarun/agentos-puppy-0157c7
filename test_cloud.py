@@ -16,3 +16,24 @@ f=io.BytesIO()
 with zipfile.ZipFile(f,'w') as z:z.writestr('word/document.xml','<w:p xmlns:w="urn:test"><w:t>Marketing</w:t></w:p>')
 assert 'Marketing' in send('docx',f.getvalue()).json()['notes']
 print('API tests passed')
+
+import os,httpx
+from unittest.mock import patch,AsyncMock
+headers={'x-agentos':'1','authorization':'Bearer owner-fixture'}
+with patch.dict(os.environ,clear=True,OPENAI_API_KEY='provider-fixture',AGENTOS_TOKEN='owner-fixture',NVIDIA_API_KEY='',NVIDIA_MODEL=''):
+    assert c.get('/api/tools').json()['provider']=='OpenAI'
+    assert send('ask',b'{}').status_code==403
+    with patch('httpx.AsyncClient.get',new_callable=AsyncMock,return_value=httpx.Response(200)):
+        assert c.post('/api/tools?kind=connect',headers=headers,json={}).status_code==200
+    req=httpx.Request('POST','https://api.openai.com/v1/responses')
+    with patch('httpx.AsyncClient.post',new_callable=AsyncMock) as call:
+        call.return_value=httpx.Response(200,request=req,json={'status':'completed','output':[{'content':[{'type':'output_text','text':'Hello from test'}]}]})
+        ans=c.post('/api/tools?kind=ask',headers=headers,json={'question':'Hello','reports':[]})
+        assert ans.json()=={'text':'Hello from test'}
+        assert call.call_args.kwargs['json']['store'] is False
+        assert call.call_args.kwargs['headers']['Authorization']=='Bearer provider-fixture'
+        for code,expected in [(401,'rejected'),(429,'quota'),(404,'not found')]:
+            call.return_value=httpx.Response(code,request=req,json={'error':{'code':'insufficient_quota'}})
+            ans=c.post('/api/tools?kind=ask',headers=headers,json={'question':'Hi'})
+            assert expected in ans.json()['detail']
+print('OpenAI mock tests passed')

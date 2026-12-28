@@ -37,5 +37,10 @@ assert.match(skills(z,'test',document.querySelectorAll('.controlCheck'),'2026-01
 let calls=0;globalThis.LanguageModel={availability:async()=>'available',create:async()=>({prompt:async()=>String(++calls),destroy(){}})};
 byId('localAI').checked=true;await startWorkflow();assert.equal(calls,7,message);
 const old=state.reports;const run=startWorkflow();controller.abort();await run;assert.equal(state.reports,old);
+byId('useChatAI').checked=true;byId('chatToken').value='owner-fixture';
+globalThis.File=class {};
+globalThis.fetch=async (path,opts)=>{assert.equal(opts.headers.Authorization,'Bearer owner-fixture');assert.equal(JSON.parse(opts.body).question,'What is AI?');return {ok:true,json:async()=>({text:'fixture reply'})}};
+assert.match(await chatAnswer('What is AI?'),/fixture reply/);
+disconnectAI();assert.equal(byId('chatToken').value,'');
 console.log('Passed');
 })()`,ctx)

@@ -546,7 +546,7 @@
 <label>Import XLSX ledger or PDF / DOCX evidence · sends file to the server for extraction, up to 2.5 MB
 <input type="file" id="uploadDocs" disabled accept=".xlsx,.pdf,.docx" onchange="extractUpload(this)"></label>
 <div id="cloudConfig" hidden><input id="access" type="password" autocomplete="off" placeholder="Owner token (not an API key)">
-<label><input id="cloudReview" type="checkbox"> Send goal, notes, reports and chat to the configured provider for paid AI</label>
+<label><input id="cloudReview" type="checkbox"> Send goal, notes and reports for paid specialist reviews</label>
 <input class="command-input" id="publicTopic" maxlength="250" placeholder="Optional paid search · public topic only"></div>
 <textarea id="notes" maxlength="12000" placeholder="Paste document excerpts" style="width:100%;background:#10121e;color:white;padding:8px"></textarea><br>Plan start <input type="date" id="startDate"> · Confirm only verified controls<br>
 <label><input class="controlCheck" type="checkbox" value="Contact consent"> Contact consent</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Opt-out process"> Opt-out process</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Access review"> Access review</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Retention policy"> Retention policy</label> &nbsp;
@@ -620,7 +620,13 @@
           </div>
           <button class="btn btn-ghost" style="padding:6px 12px;font-size:12px" onclick="clearChat()">🗑 Clear</button>
         </div>
-        <div style="padding:10px 16px;font-size:12px;color:var(--text-sec)"><button class="btn btn-ghost" onclick="enableModel()">Enable local AI</button> <span id="modelStatus">Optional download · several hundred MB · use Wi-Fi</span>
+        <div style="padding:10px 16px;font-size:12px;color:var(--text-sec)"><details style="margin-bottom:8px"><summary style="cursor:pointer" id="chatConnection">AI connection</summary>
+<div id="chatSetup" role="status">Checking server configuration…</div>
+<div hidden id="chatControls"><input type="password" id="chatToken" placeholder="AgentOS owner token only" autocomplete="off" class="form-input">
+<button class="btn btn-ghost" id="connectAI" onclick="connectAI()">Verify OpenAI access</button>
+<label><input id="useChatAI" type="checkbox"> Use cloud AI for chat. Sends questions, recent context, report text and relevant excerpts. API charges may apply.</label>
+<button class="btn btn-ghost" onclick="disconnectAI()">Disconnect</button></div></details>
+<button class="btn btn-ghost" onclick="enableModel()">Enable local AI</button> <span id="modelStatus">Optional download · several hundred MB · use Wi-Fi</span>
 <div class="quick-cmds"><button class="quick-cmd" onclick="askQuick('run example')">Run example</button><button class="quick-cmd" onclick="askQuick('run analysis')">Analyze CSV</button><button class="quick-cmd" onclick="askQuick('help')">Help</button></div></div><div id="chat-messages"></div>
         <div class="chat-input-bar">
           <input maxlength="1000" id="chat-input" placeholder="Ask about workflows, finance, compliance…" onkeydown="if(event.key==='Enter')sendChat()"/>
@@ -901,8 +907,24 @@ function restoreRun(i){
 function clearSaved(){if(confirm('Remove saved reviews from this browser?')){localStorage.removeItem('agentos-original-reviews');savedRuns=[];historyMenu()}}
 function exportJSON(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state.reports,null,2)],{type:'application/json'}));a.download='AgentOS.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 
+function ownerToken(){
+ const token=(byId('chatToken').value||byId('access').value||'').trim();
+ if(!token||/^(sk-|nvapi-)/i.test(token))throw Error('Enter your AgentOS owner token in Chat. Keep provider keys in Vercel.');
+ return token;
+}
+function disconnectAI(){
+ for(const id of ['access','chatToken'])byId(id).value='';
+ for(const id of ['useChatAI','cloudReview'])byId(id).checked=false;
+ byId('chatSetup').textContent='Disconnected. Owner token removed from this page.';
+}
+async function connectAI(){
+ const btn=byId('connectAI');btn.disabled=true;
+ try{byId('chatSetup').textContent=(await service('connect',{},AbortSignal.timeout(20000))).text}
+ catch(e){byId('chatSetup').textContent=e.message}
+ finally{btn.disabled=false}
+}
 async function service(kind,data,signal){
- const res=await fetch('/api/tools?kind='+kind,{method:'POST',headers:{'X-AgentOS':'1',...(data instanceof File?{}:{Authorization:'Bearer '+byId('access').value})},body:data instanceof File?data:JSON.stringify(data),signal});
+ const res=await fetch('/api/tools?kind='+kind,{method:'POST',headers:{'X-AgentOS':'1',...(data instanceof File?{}:{Authorization:'Bearer '+ownerToken()})},body:data instanceof File?data:JSON.stringify(data),signal});
  const body=await res.json().catch(()=>({}));
  if(!res.ok)throw Error(typeof body.detail==='string'?body.detail:'Service unavailable');
  return body;
@@ -964,9 +986,12 @@ async function checkServices(){
  const r=await fetch('/api/tools',{cache:'no-store'});const info=await r.json();
  if(!info.documents)throw Error();
  byId('uploadDocs').disabled=false;
+ byId('chatConnection').textContent=info.cloudAI?info.provider+' • Chat settings':'Cloud AI setup · local tools available';
+ byId('chatSetup').textContent=info.cloudAI?'Owner token required. Never paste an API key here.':'The site owner needs to set OPENAI_API_KEY and AGENTOS_TOKEN in Vercel and redeploy.';
+ byId('chatControls').hidden=!info.cloudAI;byId('connectAI').hidden=info.provider!=='OpenAI';
  byId('cloudConfig').hidden=!info.cloudAI;byId('publicTopic').hidden=!info.search;
  byId('serviceStatus').textContent=info.cloudAI?info.provider+' configured. Owner token required.':'Document service ready. Cloud AI and web search require server credentials.';
- }catch{byId('serviceStatus').textContent='Document server unavailable. CSV and pasted notes work locally.'}
+ }catch{byId('chatSetup').textContent='Could not reach the AI service.';byId('serviceStatus').textContent='Document server unavailable. CSV and pasted notes work locally.'}
 }
 
 async function startWorkflow(){
@@ -1338,14 +1363,18 @@ async function chatAnswer(text){
  return 'Seven reports ready in Reports.\n'+reports.CEO[1];
  }
  const q=text.toLowerCase();
- const metric=metricAnswer(q);if(metric)return metric;
+ const metric=metricAnswer(q);
  const excerpts=evidenceFor(text);
+ const direct=metric||directAnswer(text);
+ const context=state.chatMessages.slice(-5,-1).map(m=>({role:m.role,text:m.text.slice(0,400)}));
+ if(byId('useChatAI').checked){
+ const answer=await service('ask',{question:text,context,excerpts,facts:direct,reports:state.reports.map(r=>({role:r.id,content:r.content.slice(0,2200)}))},AbortSignal.timeout(45000));
+ return 'Cloud AI • '+answer.text;
+ }
+ if(metric)return metric;
  if(/document|file|notes|pdf|evidence|excerpt/.test(q))return excerpts||'No matching text. Import a searchable document in Overview or paste notes there.';
- const direct=directAnswer(text);
- if(!direct&&excerpts&&!localReady&&!byId('cloudReview').checked)return excerpts;
- if(direct&&!localReady&&!byId('cloudReview').checked)return direct;
- const context=state.chatMessages.slice(-5,-1).map(m=>m.text.slice(0,300));
- if(byId('cloudReview').checked)return (await service('ask',{question:text.slice(0,600),context,reports:state.reports.map(r=>r.content.slice(0,2200))},AbortSignal.timeout(45000))).text;
+ if(!direct&&excerpts&&!localReady)return excerpts;
+ if(direct&&!localReady)return direct;
  if(localReady)return (direct?direct+'\n\n':'')+'Local AI • '+await runModel(JSON.stringify({context,excerpts,report:direct.slice(0,900),question:text.slice(0,800)}));
  if(globalThis.LanguageModel&&await LanguageModel.availability()==='available'){
  const model=await LanguageModel.create();
@@ -1361,6 +1390,7 @@ async function sendChat() {
   if(byId("chat-send-btn").disabled)return;
   const text = input.value.trim();
   if(!text) return;
+  if(/(?:sk-(?:proj-)?|nvapi-)[A-Za-z0-9_-]{16,}/.test(text)){input.value='';state.chatMessages.push({role:'model',text:'Secret detected. Message blocked locally. Set provider keys only in Vercel.'});renderChat();return;}
   input.value='';
   const sendBtn = document.getElementById('chat-send-btn');
   sendBtn.disabled = true;
@@ -1530,7 +1560,7 @@ async function resendVerification(){
 }
 function signIn(){return authenticate('signin')}
 function signUp(){return authenticate('signup')}
-async function signOut(){try{if(session)await sb('/auth/v1/logout?scope=local','POST')}finally{cacheSession(null);location.reload()}}
+async function signOut(){try{disconnectAI();if(session)await sb('/auth/v1/logout?scope=local','POST')}finally{cacheSession(null);location.reload()}}
 async function listCloud(){
  if(!session)return;
  const status=byId('cloudMessage');
