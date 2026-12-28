@@ -67,6 +67,9 @@ _model_lock=threading.Lock()
 _model=None
 _digest='74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db'
 def load_model():
+    import sys
+    root=str(Path(__file__).resolve().parent.parent/"inference")
+    if root not in sys.path:sys.path.insert(0,root)
     from llama_cpp import Llama
     path=Path(tempfile.gettempdir())/(_digest+'.gguf')
     if not path.exists():
@@ -113,7 +116,7 @@ def server_answer(data):
         return JSONResponse({'text':answer,'model':'Qwen 2.5 0.5B'},headers={'Cache-Control':'no-store'})
     except HTTPException:raise
     except Exception as exc:
-        logging.warning('Server model unavailable: %s',type(exc).__name__)
+        logging.warning('Server model unavailable: %s %s',type(exc).__name__,str(exc)[:140] if isinstance(exc,(ImportError,RuntimeError,OSError)) and not isinstance(exc,httpx.HTTPError) else '')
         raise HTTPException(503,'Server model unavailable. Please retry or use local AI.')
     finally:_model_lock.release()
 
