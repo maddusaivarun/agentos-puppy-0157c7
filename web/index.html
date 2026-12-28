@@ -627,7 +627,7 @@
           <button class="btn btn-ghost" style="padding:6px 12px;font-size:12px" onclick="clearChat()">🗑 Clear</button>
         </div>
         <div style="padding:10px 16px;font-size:12px;color:var(--text-sec)"><div id="chatConnection" role="status">Connecting to chat…</div>
-<label><input type="checkbox" id="useChatAI" onchange="byId('chatConnection').textContent=this.checked?'Cloud chat enabled':'Local mode'" checked> Cloud chat · Sends your message and recent chat to OpenAI</label><br>
+<label><input type="checkbox" id="useChatAI" onchange="byId('chatConnection').textContent=this.checked?'Cloud chat enabled':'Local mode'" checked> Cloud chat · Uses OpenAI with Qwen on our server as backup. Shares your message and recent chat.</label><br>
 <label><input type="checkbox" id="chatEvidence"> Include current reports and matching document excerpts</label>
 <details id="localOptions"><summary>Local AI options</summary><button class="btn btn-ghost" onclick="enableModel()">Enable local AI</button> <span id="modelStatus">Optional download · several hundred MB · use Wi-Fi</span></details>
 <div class="quick-cmds"><button class="quick-cmd" onclick="askQuick('run example')">Run example</button><button class="quick-cmd" onclick="askQuick('run analysis')">Analyze CSV</button><button class="quick-cmd" onclick="askQuick('help')">Help</button></div></div><div id="chat-messages"></div>
@@ -983,7 +983,7 @@ async function checkServices(){
  const r=await fetch('/api/tools',{cache:'no-store'});const info=await r.json();
  if(!info.documents)throw Error();
  byId('uploadDocs').disabled=false;
- chatProvider=info.guestChat?info.provider:'';
+ chatProvider=info.guestChat?(info.provider||info.serverModel):'';
  byId('chatConnection').textContent=chatProvider?chatProvider+' chat · No sign-in required':'Local tools available';
  byId('useChatAI').checked=!!chatProvider;
  byId('useChatAI').disabled=!chatProvider;
@@ -1372,9 +1372,10 @@ async function chatAnswer(text){
  if(byId('useChatAI').checked){
  try{
  const include=byId('chatEvidence').checked;
- const answer=await service('ask',{question:text.slice(0,1000),context:state.chatMessages.slice(0,-1).filter(m=>m.cloud).slice(-4).map(m=>({role:m.role,text:m.text.slice(0,300)})),excerpts:include?excerpts.slice(0,900):'',reports:include?state.reports.map(r=>({role:r.id,content:r.content.slice(0,550)})):[]},AbortSignal.timeout(45000));
- byId('chatConnection').textContent='OpenAI chat · No sign-in required';
- return 'Cloud AI • '+answer.text;
+ byId('chatConnection').textContent='Thinking… The first reply may take up to a minute.';
+ const answer=await service('ask',{question:text.slice(0,1000),context:state.chatMessages.slice(0,-1).filter(m=>m.cloud).slice(-4).map(m=>({role:m.role,text:m.text.slice(0,300)})),excerpts:include?excerpts.slice(0,900):'',reports:include?state.reports.map(r=>({role:r.id,content:r.content.slice(0,550)})):[]},AbortSignal.timeout(90000));
+ byId('chatConnection').textContent=(answer.model||'OpenAI')+' · No sign-in required';
+ return 'Cloud AI • '+(answer.model?answer.model+' • ':'')+answer.text;
  }catch(error){
  cloudError=/quota exhausted/i.test(error.message)?'OpenAI quota exhausted. The site owner needs to restore API credits.':'Cloud chat unavailable. '+error.message;
  byId('chatConnection').textContent=cloudError;

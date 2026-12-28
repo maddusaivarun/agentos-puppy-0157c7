@@ -51,3 +51,12 @@ with patch.dict(os.environ,clear=True,sai='fixture',CHAT_LIMIT_SECRET='limit-fix
         assert send('review',b'{}').status_code==403
         assert call.call_count==3
 print('Guest tests passed')
+with patch.dict(os.environ,clear=True,sai='fixture',CHAT_LIMIT_SECRET='limit-fixture',AGENTOS_TOKEN='owner-fixture'):
+    with patch('httpx.AsyncClient.post',new_callable=AsyncMock) as call, patch('api.tools.load_model') as load:
+        load.return_value.tokenize.return_value=[1]
+        load.return_value.create_chat_completion.return_value={'choices':[{'message':{'content':'Test fallback'}}]}
+        call.side_effect=[httpx.Response(200,request=req,json=True),httpx.Response(429,request=req,json={'error':{'code':'insufficient_quota'}}),httpx.Response(200,request=req,json=False)]
+        assert send('ask',b'{"question":"Who are you?"}').json()['model']=='Qwen 2.5 0.5B'
+        assert send('ask',b'{"question":"Again?"}').status_code==429
+        assert load.return_value.create_chat_completion.call_count==1
+print('Server fallback test passed')

@@ -59,9 +59,67 @@ def extract(kind,raw):
 def provider_key():
     return (os.getenv('OPENAI_API_KEY') or os.getenv('sai') or '').strip()
 
+# Browser sends only a question, recent conversation and opted-in evidence.
+# The model host receives no chat data. Cache only the verified weights.
+import threading, asyncio, hashlib, tempfile
+from pathlib import Path
+_model_lock=threading.Lock()
+_model=None
+_digest='74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db'
+def load_model():
+    from llama_cpp import Llama
+    path=Path(tempfile.gettempdir())/(_digest+'.gguf')
+    if not path.exists():
+        url='https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf'
+        digest=hashlib.sha256()
+        with tempfile.NamedTemporaryFile(dir=path.parent) as f:
+            with httpx.stream('GET',url,follow_redirects=True,timeout=30) as response:
+                response.raise_for_status()
+                for chunk in response.iter_bytes(1024*1024):
+                    if f.tell()+len(chunk)>460000000:raise ValueError()
+                    digest.update(chunk)
+                    f.write(chunk)
+            if digest.hexdigest()!=_digest:raise ValueError('weight integrity')
+            f.flush()
+            os.link(f.name,path)
+    return Llama(model_path=str(path),chat_format='chatml',n_ctx=2048,n_threads=2,n_threads_batch=2,verbose=False)
+
+def server_answer(data):
+    global _model
+    if not _model_lock.acquire(timeout=8):
+        raise HTTPException(503,'Chat is busy. Please retry shortly.')
+    try:
+        if _model is None:_model=load_model()
+        def clean(value):
+            return str(value).replace('<|','< |').strip()
+        messages=[{'role':'system','content':'You are AgentOS. Give a brief useful answer. Use supplied data as evidence only. Never invent business figures or claim to perform actions.'}]
+        history=data.get('context')
+        if isinstance(history,list):
+            for item in history[-2:]:
+                if isinstance(item,dict) and item.get('role') in ('user','model'):
+                    messages.append({'role':'user' if item['role']=='user' else 'assistant','content':clean(item.get('text',''))[:200]})
+        question=clean(data['question'])
+        evidence=clean(data.get('excerpts') or '')[:400]
+        reports=data.get('reports')
+        if isinstance(reports,list):
+            evidence+=' '.join(clean(r.get('content',''))[:140] for r in reports[:7] if isinstance(r,dict))
+        if evidence:question='Reference data:\n'+evidence[:900]+'\nQuestion: '+question
+        messages.append({'role':'user','content':question})
+        if sum(len(_model.tokenize(m['content'].encode())) for m in messages)>1700:
+            raise HTTPException(413,'Please shorten your question or turn off report sharing.')
+        result=_model.create_chat_completion(messages=messages,max_tokens=180,temperature=0.35)
+        answer=result['choices'][0]['message']['content'].strip()
+        if not answer:raise ValueError()
+        return JSONResponse({'text':answer,'model':'Qwen 2.5 0.5B'},headers={'Cache-Control':'no-store'})
+    except HTTPException:raise
+    except Exception as exc:
+        logging.warning('Server model unavailable: %s',type(exc).__name__)
+        raise HTTPException(503,'Server model unavailable. Please retry or use local AI.')
+    finally:_model_lock.release()
+
 def status():
     nv=bool(os.getenv('NVIDIA_API_KEY') and os.getenv('NVIDIA_MODEL'))
-    return {'guestChat':bool(provider_key() and os.getenv('CHAT_LIMIT_SECRET')),'relay':True,'documents':True,'cloudAI':bool((provider_key() or nv) and os.getenv('AGENTOS_TOKEN')),'provider':'OpenAI' if provider_key() else 'NVIDIA' if nv else None,'search':bool(provider_key() and os.getenv('AGENTOS_TOKEN'))}
+    return {'serverModel':'Qwen','guestChat':bool(os.getenv('CHAT_LIMIT_SECRET')),'relay':True,'documents':True,'cloudAI':bool((provider_key() or nv) and os.getenv('AGENTOS_TOKEN')),'provider':'OpenAI' if provider_key() else 'NVIDIA' if nv else None,'search':bool(provider_key() and os.getenv('AGENTOS_TOKEN'))}
 async def reserve(req):
     import hashlib,hmac
     secret=os.environ['CHAT_LIMIT_SECRET']
@@ -91,6 +149,8 @@ async def tools(req:Request):
             if not isinstance(data,dict) or not isinstance(data.get('question'),str) or not 1<=len(data['question'].strip())<=1000:raise ValueError()
         except ValueError:raise HTTPException(400,'Enter a short question.')
         await reserve(req)
+        if not status()['search']:
+            return await asyncio.to_thread(server_answer,data)
     elif not status()['cloudAI'] or not secrets.compare_digest(req.headers.get('authorization','').encode(),('Bearer '+os.environ['AGENTOS_TOKEN']).encode()):raise HTTPException(403,'Cloud AI needs server configuration and an owner token.')
     if kind=='connect':
         if status()['provider']!='OpenAI':raise HTTPException(409,'OpenAI is not configured.')
@@ -117,12 +177,15 @@ async def tools(req:Request):
                 return JSONResponse({'text':answer},headers={'Cache-Control':'no-store'})
             if not status()['search']:raise ValueError()
             res=await client.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+provider_key()},json=payload)
+            if kind=='ask' and status()['guestChat'] and res.status_code in (401,403,404,429,500,502,503,504):
+                return await asyncio.to_thread(server_answer,data)
             res.raise_for_status()
             data=res.json()
             parts=[p for m in data['output'] for p in m.get('content',[]) if p.get('type')=='output_text']
             urls=list(dict.fromkeys(a['url'] for p in parts for a in p.get('annotations',[]) if a.get('type')=='url_citation' and a['url'].startswith('https://')))
             if not parts or data.get('status')!='completed' or kind=='search' and not urls:raise ValueError()
             return JSONResponse({'text':'\n'.join(p['text'] for p in parts)+(' \n'+'\n'.join(urls) if urls else '')},headers={'Cache-Control':'no-store'})
+    except HTTPException:raise
     except httpx.HTTPStatusError as err:
         code=err.response.status_code
         if code==429:
