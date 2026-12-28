@@ -36,7 +36,6 @@ def extract(kind,raw):
             else:raise ValueError()
     if not text.strip():raise ValueError()
     return {'notes':text[:12000],'truncated':len(text)>12000}
-@app.get('/api/tools')
 def status():
     return {'documents':True,'cloudAI':bool(os.getenv('OPENAI_API_KEY') and os.getenv('AGENTOS_TOKEN'))}
 @app.post('/api/tools')
@@ -74,3 +73,7 @@ async def reference(q:str):
             response.raise_for_status()
             return [{'title':p['title'],'url':'https://en.wikipedia.org/wiki/'+quote(p['key'],safe=''),'description':p.get('description') or ''} for p in response.json()['pages']]
     except Exception:raise HTTPException(502,'Reference search temporarily unavailable.')
+
+@app.get('/api/tools')
+async def health_or_reference(q:str=''):
+    return await reference(q) if q else status()

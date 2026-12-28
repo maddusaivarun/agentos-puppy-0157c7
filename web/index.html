@@ -946,7 +946,7 @@ async function references(){
  const box=byId('references'),q=byId('referenceQ').value.trim();
  box.textContent='Searching…';
  try{
- const r=await fetch('/api/reference?q='+encodeURIComponent(q));const rows=await r.json();
+ const r=await fetch('/api/tools?q='+encodeURIComponent(q));const rows=await r.json();
  if(!r.ok)throw Error(rows.detail||'Search unavailable');
  box.textContent=rows.length?'Select a source to add to your notes.':'No results';
  for(const row of rows){
