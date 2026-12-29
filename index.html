@@ -504,7 +504,7 @@
       <div class="user-badge" onclick="document.querySelector('[data-tab=security]').click()">
         <span>👤</span>
         <span id="header-email">guest@agentos.co</span>
-        <span class="role-chip" id="header-role">CEO</span>
+        <span class="role-chip" id="header-role">Guest</span>
       </div>
     </div>
   </header>
@@ -541,6 +541,7 @@
           <span class="quick-cmd" onclick="setCmd('/compliance')">/compliance</span>
           <span class="quick-cmd" onclick="setCmd('/market')">/market</span>
         </div>
+<div style="margin-top:10px;font-size:13px;color:var(--text-sec)"><label><input type="checkbox" id="teamReview"> Include seven Qwen reviews · sends the goal and report excerpts to our server</label></div>
 <details id="inputs" style="margin-top:12px"><summary style="cursor:pointer;color:var(--text-sec)">Monthly data, documents and scheduling</summary>
         <div style="font-size:13px;line-height:2;color:var(--text-sec);margin-top:14px">
 <button class="btn btn-ghost" onclick="loadExample()">Load example</button> <input type="file" accept=".csv" onchange="importData(this.files[0]);this.value=''" style="max-width:100%">
@@ -551,14 +552,15 @@
 <div id="serviceStatus" role="status">Checking services…</div>
 <label>Import XLSX ledger or PDF / DOCX evidence · sends file to the server for extraction, up to 2.5 MB
 <input type="file" id="uploadDocs" disabled accept=".xlsx,.pdf,.docx" onchange="extractUpload(this)"></label>
-<div id="cloudConfig" hidden><input id="access" type="password" autocomplete="off" placeholder="Owner token (not an API key)">
+
+<details id="cloudConfig" hidden><summary>Owner options · paid AI and search</summary><input id="access" type="password" autocomplete="off" placeholder="Owner token (not an API key)">
 <label><input id="cloudReview" type="checkbox"> Send goal, notes and reports for paid specialist reviews</label>
-<input class="command-input" id="publicTopic" maxlength="250" placeholder="Optional paid search · public topic only"></div>
+<input class="command-input" id="publicTopic" maxlength="250" placeholder="Optional paid search · public topic only"></details>
 <textarea id="notes" maxlength="12000" placeholder="Paste document excerpts" style="width:100%;background:#10121e;color:white;padding:8px"></textarea><br>Plan start <input type="date" id="startDate"> · Confirm only verified controls<br>
 <label><input class="controlCheck" type="checkbox" value="Contact consent"> Contact consent</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Opt-out process"> Opt-out process</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Access review"> Access review</label> &nbsp;<label><input class="controlCheck" type="checkbox" value="Retention policy"> Retention policy</label> &nbsp;
 <br><label><input id="localAI" type="checkbox"> Add local AI reviews · enable local AI in Chat first</label>
 <br>Local Execute needs an open tab. Cloud jobs run independently. Start time <input type="datetime-local" id="due">
-<label><input type="checkbox" id="saveRun"> Save report on this device</label>
+<label><input type="checkbox" id="saveRun"> Save on this device for same-goal comparisons (unencrypted)</label>
 <br><button class="btn btn-ghost" onclick="queueCloud()">Save &amp; run in cloud</button> Upload objective, monthly ledger and checks for scheduled rule-based review. No documents or AI calls.
 </div></details>
 <button hidden id="stopRun" onclick="controller?.abort()">Cancel</button>
@@ -588,16 +590,16 @@
           <canvas id="chart-canvas"></canvas>
         </div>
         <div class="compliance-ring-wrapper">
-          <div class="section-header" style="color:var(--compliance)"><div class="dot"></div> Compliance</div>
+          <div class="section-header" style="color:var(--compliance)"><div class="dot"></div> Evidence coverage</div>
           <canvas id="compliance-canvas" width="140" height="140"></canvas>
-          <div id="compliance-label" style="font-size:11px;color:var(--text-muted);margin-top:6px">Self-reported controls</div>
+          <div id="compliance-label" style="font-size:11px;color:var(--text-muted);margin-top:6px">Checklist with evidence matches</div>
         </div>
       </div>
       <div id="cloudHistory" hidden class="card" style="margin:12px 0"><b>Private cloud reviews</b>
 <button class="btn btn-ghost" onclick="listCloud()">Refresh</button>
 <select style="max-width:100%" id="cloudSelect" onchange="showCloud()"><option value="">Select a review</option></select>
 <button class="btn btn-ghost" onclick="removeCloud()">Delete / cancel</button>
-<div id="cloudMessage"></div><pre style="white-space:pre-wrap;overflow-wrap:anywhere" id="cloudDetails"></pre></div>
+<div id="cloudMessage"></div><pre style="white-space:pre-wrap;overflow-wrap:anywhere" id="cloudDetails"></pre><div id="cloudSteps"></div></div>
 <div class="sync-banner">
         <span id="sync-status">Run a workflow to export</span>
         <button class="btn-sync btn" onclick="exportReports()" id="sync-btn">Export TXT</button>
@@ -678,7 +680,7 @@
           <div class="card" style="margin-bottom:16px">
             <div class="section-header" style="color:var(--compliance)"><div class="dot"></div> Current Session</div>
             <div style="font-size:13px;margin-bottom:4px">Email: <span id="sec-email" style="color:var(--text-sec)">Guest</span></div>
-            <div style="font-size:13px;margin-bottom:12px">Role: <span id="sec-role" style="color:var(--ceo);font-weight:700">CEO</span></div>
+            <div style="font-size:13px;margin-bottom:12px">Role: <span id="sec-role" style="color:var(--ceo);font-weight:700">Guest</span></div>
             <button class="btn btn-ghost" style="font-size:12px;padding:7px 14px" onclick="signOut()">Sign Out</button>
           </div>
           <div class="card">
@@ -708,7 +710,7 @@ const AGENTS = [
 ];
 
 let state = {
-  user: { email: 'guest@agentos.co', role: 'CEO', uid: 'guest-001' },
+  user: { email: 'guest@agentos.co', role: 'Guest', uid: 'guest-001' },
   agentStates: Object.fromEntries(AGENTS.map(a => [a.id, { state:'IDLE', memory:[] }])),
   tasks: [],
   reports: [], chatMessages: [], complianceScore:null, chartData:[],
@@ -894,20 +896,99 @@ function skills(rows,goal,checks,start){
  };
  return {reports,score};
 }
+function assessControls(checks,notes){
+ const terms=[/\bconsent\b|permission/i,/unsubscribe|opt[ -]?out/i,/access review|permissions review/i,/retention|deletion/i];
+ const negative=/\b(no|not|never|unverified|unconfirmed|denied|refused|withdrawn|revoked|expired|pending|missing|absent|failed|incomplete|without|unknown|invalid|cannot|unavailable|lack\w*|isn't|wasn't)\b/i;
+ const sentences=notes.split(/[\n.!?;]+/).map(x=>x.trim()).filter(Boolean);
+ return checks.map((c,i)=>{
+ const matches=sentences.filter(x=>terms[i]?.test(x)), conflict=matches.find(x=>negative.test(x));
+ const confirmed=matches.find(x=>/\b(verified|reviewed|recorded|obtained|approved|documented|enabled|confirmed|completed|tested|implemented|signed|days|months)\b/i.test(x));
+ const status=conflict?'Conflict':!c.checked?'Unchecked':!confirmed?'Evidence needed':'Matched';
+ return {value:c.value,checked:status==='Matched',finding:status+' · '+c.value+' — '+(conflict||confirmed||matches[0]||'No excerpt').slice(0,170)};
+ });
+}
+function analyze(rows,goal,checks,start,notes){
+ const controls=assessControls(checks,notes);
+ const {reports,score}=skills(rows,goal,controls,start);
+ deepen(rows,reports,notes);
+ const add=(id,value)=>reports[id][1]+='\n'+value;
+ const fmt=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2});
+ const last=rows.at(-1),prev=rows.at(-2),sum=(items,key)=>items.reduce((a,b)=>a+b[key],0);
+ const sorted=rows.map(r=>r.val).sort((a,b)=>a-b);
+ const median=x=>(x[Math.floor(x.length/2)]+x[Math.floor((x.length-1)/2)])/2;
+ const med=median(sorted),mad=median(sorted.map(x=>Math.abs(x-med)).sort((a,b)=>a-b));
+ const outliers=rows.filter(r=>Math.abs(r.val-med)>4.4478*mad);
+ add('DATA_ANALYST','Median revenue '+fmt(med)+'. '+(rows.length<5?'Need five months for outlier screening.':'Outliers by median absolute deviation · '+(outliers.map(x=>x.label).join(', ')||'none')));
+ const errors=[];
+ for(let i=3;i<rows.length;i++){
+ const past=rows.slice(0,i),avg=sum(past,'val')/i,mid=(i-1)/2;
+ const slope=past.reduce((t,r,k)=>t+(k-mid)*(r.val-avg),0)/(i*(i*i-1)/12);
+ errors.push(Math.abs(rows[i].val-Math.max(0,avg+slope*(mid+1))));
+ }
+ add('FINANCE',(errors.length?'Rolling forecast mean absolute error '+fmt(errors.reduce((a,b)=>a+b)/errors.length)+' over '+errors.length+' tests.':'Four months needed for backtesting.')+'\nStress test at unchanged costs · 10% less revenue leaves '+fmt(last.val*.9-last.cost)+' operating result.');
+ const leads=sum(rows,'leads'),wins=sum(rows,'wins'),p=wins/leads;
+ if(leads){
+ const z=1.96,d=1+z*z/leads,m=(p+z*z/(2*leads))/d,w=z*Math.sqrt(p*(1-p)/leads+z*z/(4*leads*leads))/d;
+ add('MARKETING','95% Wilson interval for conversion · '+(100*Math.max(0,m-w)).toFixed(2)+'% to '+(100*Math.min(1,m+w)).toFixed(2)+'% assuming independent leads.');
+ }
+ reports.COMPLIANCE[1]=score+'% of controls checked and matched to text. Human verification required.\n'+controls.map(x=>x.finding).join('\n')+'\n'+(score<100?'Hold outreach until all gaps are resolved.':'Hold outreach until a human verifies the evidence.');
+ const blocker=controls.find(x=>!x.checked);
+ const lead=blocker?'Compliance':last.val<last.cost?'Finance':outliers.length&&rows.length>=5?'Data Analyst':/market|conversion|lead/i.test(goal)?'Marketing':'Project Manager';
+ const next=blocker?'Resolve '+blocker.value+' before outreach.':last.val<last.cost?'Reduce the monthly deficit of '+fmt(last.cost-last.val)+'.':last.val<prev.val?'Investigate the decline of '+fmt(prev.val-last.val)+'.':'Review the experiment baseline.';
+ add('CEO','Priority · '+lead+' — '+next);
+ add('PROJECT_MANAGER','Dependency · '+lead+' must report back before executive review. '+next);
+ add('COMMUNICATION','Decision request for '+lead+' · '+next);
+ return {reports,score};
+}
+async function teamReview(goal,results,signal){
+ const response=await fetch('/api/tools?kind=team',{method:'POST',headers:{'X-AgentOS':'1','Content-Type':'application/json'},body:JSON.stringify({goal,reports:Object.fromEntries(results.map(r=>[r.id,r.content.slice(0,1400)]))}),signal:AbortSignal.any([signal,AbortSignal.timeout(95000)])});
+ if(!response.ok)throw Error((await response.json().catch(()=>({}))).detail||'AI review unavailable');
+ let buffer='',count=0;
+ const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+ while(true){
+ const {value,done}=await reader.read();if(done)break;
+ buffer+=value;
+ const lines=buffer.split('\n');buffer=lines.pop();
+ for(const line of lines){
+ if(!line)continue;
+ const e=JSON.parse(line),r=results.find(x=>x.id===e.role);
+ if(!r)continue;
+ const task=state.tasks.find(t=>t.agent===r.id);
+ if(e.state==='running'){
+ state.activeAgent=r.id;task.status='RUNNING';setState(r.id,'WORKING');setStatus('Reviewing · '+r.title,true);
+ }else if(e.state==='done'){
+ r.content+='\n\nQwen suggestion · verify before use\n'+e.text;
+ r.summary+=' · AI reviewed';task.status='COMPLETED';count++;setState(r.id,'COMPLETED','AI review ready');
+ }else{task.status='FAILED';setState(r.id,'FAILED','Review unavailable')}
+ renderTasks();drawWorkflowGraph();
+ }
+ }
+ return count;
+}
+
 let controller;
 let savedRuns=[];
-try{savedRuns=JSON.parse(localStorage.getItem('agentos-original-reviews')||'[]')}catch{}
+function historyKey(){return state.user.uid==='guest-001'?'agentos-original-reviews':'agentos-reviews-'+state.user.uid}
+function loadMemory(){
+ savedRuns=[];try{savedRuns=JSON.parse(localStorage.getItem(historyKey())||'[]')}catch{}
+ for(const a of AGENTS){
+ const items=savedRuns.slice(0,4).reverse().map(r=>r.reports.find(x=>x.id===a.id)?.content?.slice(0,95)).filter(Boolean);
+ state.agentStates[a.id]={state:'IDLE',memory:items};
+ }
+ historyMenu()
+}
+try{savedRuns=JSON.parse(localStorage.getItem(historyKey())||'[]')}catch{}
 function historyMenu(){
  const p=byId('historyPicker');p.options.length=1;
  savedRuns.forEach((r,i)=>p.add(new Option(r.goal,i)));
 }
 function restoreRun(i){
  if(i==='')return;
- const r=savedRuns[i];state.reports=r.reports.map(x=>({...x,title:agentName(x.id),color:agentColor(x.id),icon:agentIcon(x.id),summary:'Saved review',ts:''}));
+ const r=savedRuns[i];if(!r||!r.reports.every(x=>AGENTS.some(a=>a.id===x.id)))return;state.reports=r.reports.map(x=>({...x,title:agentName(x.id),color:agentColor(x.id),icon:agentIcon(x.id),summary:'Saved review',ts:''}));
  state.chartData=r.rows;state.complianceScore=r.score;byId('sync-status').textContent=r.goal;
  renderReports();drawChart();drawCompliance(r.score);
 }
-function clearSaved(){if(confirm('Remove saved reviews from this browser?')){localStorage.removeItem('agentos-original-reviews');savedRuns=[];historyMenu()}}
+function clearSaved(){if(confirm('Remove saved reviews from this browser?')){localStorage.removeItem(historyKey());savedRuns=[];loadMemory()}}
 function exportJSON(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state.reports,null,2)],{type:'application/json'}));a.download='AgentOS.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 
 function ownerToken(){
@@ -988,7 +1069,7 @@ async function checkServices(){
  byId('useChatAI').checked=!!chatProvider;
  byId('useChatAI').disabled=!chatProvider;
  byId('cloudConfig').hidden=!info.cloudAI;byId('publicTopic').hidden=!info.search;
- byId('serviceStatus').textContent=info.cloudAI?info.provider+' configured. Owner token required.':'Document service ready. Cloud AI and web search require server credentials.';
+ byId('serviceStatus').textContent=info.guestChat?'Document service and server reviews available. No visitor token needed.':'Document service ready.';
  }catch{byId('chatConnection').textContent='Cloud unavailable';byId('useChatAI').checked=false;;byId('serviceStatus').textContent='Document server unavailable. CSV and pasted notes work locally.'}
 }
 
@@ -1002,15 +1083,21 @@ async function startWorkflow(){
  try{
  if(!raw){byId('inputs').open=true;return setStatus('Enter monthly data or choose Load example.')}
  const rows=parseRows(raw);
- const {reports,score}=skills(rows,goal,[...document.querySelectorAll('.controlCheck')],start);
- const lead=score<100&&/compliance|email|outreach/i.test(goal)?'Compliance':/forecast|predict|cost|profit/i.test(goal)||rows.reduce((a,x)=>a+x.val-x.cost,0)<0?'Finance':/market|trial|conversion|growth/i.test(goal)?'Marketing':'Project Manager';
- const assignment=lead+' leads. '+(lead==='Compliance'?'Communication':'Data Analyst')+' reviews the evidence.';
- reports.CEO[1]+='\n'+assignment;reports.PROJECT_MANAGER[1]+='\n'+assignment;
- if(savedRuns.length)reports.CEO[1]+='\nPrevious saved goal: '+savedRuns[0].goal;
  const notes=byId('notes').value||'';
+ const {reports,score}=analyze(rows,goal,[...document.querySelectorAll('.controlCheck')],start,notes);
  if(notes){const words=goal.toLowerCase().match(/\w{4,}/g)||[];reports.DATA_ANALYST[1]+='\nDocument matches: '+(notes.split(/\n/).filter(l=>words.some(w=>l.toLowerCase().includes(w))).slice(0,4).map(l=>l.slice(0,300)).join('\n')||'None')}
- deepen(rows,reports,notes);
  const cloud=byId('cloudReview').checked,topic=(byId('publicTopic').value||'').trim();
+ const team=byId('teamReview').checked,local=byId('localAI').checked;
+ if([team,cloud,local].filter(Boolean).length>1)throw Error('Choose one AI review mode.');
+ const save=byId('saveRun').checked;
+ const prior=save?savedRuns.find(x=>x.goal===goal&&x.rows?.length):null;
+ if(prior){
+ const delta=rows.at(-1).val-prior.rows.at(-1).val;
+ for(const [id,r] of Object.entries(reports)){
+ const previous=prior.reports.find(x=>x.id===id);
+ if(previous)r[1]+='\nPrevious saved review for this goal · '+previous.content.split('\n')[0].slice(0,140)+'\nLatest revenue difference vs saved run · ₹'+delta.toLocaleString('en-IN');
+ }
+ }
  const source=raw.replaceAll('\r','')===sample?'Example data':'Input CSV';
  state.isExecuting=true;btn.disabled=true;controller=new AbortController();
  byId('stopRun').hidden=false;
@@ -1031,11 +1118,22 @@ async function startWorkflow(){
  byId('task-section').style.display='block';
  for(const t of state.tasks){
  state.activeAgent=t.agent;t.status='RUNNING';setState(t.agent,'WORKING');renderTasks();drawWorkflowGraph();
- await sleep(30);signal.throwIfAborted();
+ signal.throwIfAborted();
  results.push({id:t.agent,title:agentName(t.agent),summary:source+' · '+t.title,content:reports[t.agent][1],icon:agentIcon(t.agent),color:agentColor(t.agent),ts:new Date().toLocaleTimeString()});
- t.status='COMPLETED';setState(t.agent,'COMPLETED',t.title);renderTasks();
+ t.status=team?'PENDING':'COMPLETED';setState(t.agent,team?'IDLE':'COMPLETED',t.title);renderTasks();
  }
  results.unshift(results.pop());
+ if(team){
+ let count=0;
+ try{count=await teamReview(goal,results,signal)}catch(e){warning=e.message}
+ signal.throwIfAborted();
+ for(const t of state.tasks)if(t.status!=='COMPLETED'){
+ t.status='FAILED';setState(t.agent,'FAILED','AI review unavailable');
+ results.find(r=>r.id===t.agent).summary+=' · Calculations only';
+ }
+ renderTasks();
+ if(count!==7)warning='AI reviews '+count+'/7. '+warning;
+ }
  if(cloud){
  for(const r of [...results.slice(1),results[0]]){
  signal.throwIfAborted();setStatus('Cloud review • '+r.title,true);
@@ -1046,7 +1144,7 @@ async function startWorkflow(){
  }catch(e){warning=e.message;break}
  }
  }
- if(!cloud&&byId('localAI').checked){
+ if(local){
  setStatus('Preparing optional on-device commentary…',true);
  const timer=setTimeout(()=>controller.abort(),localReady?600000:60000);
  let model;
@@ -1066,10 +1164,10 @@ async function startWorkflow(){
  signal.throwIfAborted();
  state.reports=results;state.chartData=rows;state.complianceScore=score;
  byId('sync-status').textContent=(warning?'Partial analysis • '+warning+' · ':'')+source+' · '+rows[0].label+' to '+rows.at(-1).label;
- setStatus('Seven reports ready • '+source);
- if(byId('saveRun').checked){
- savedRuns=[{goal,rows:rows.map(({label,val})=>({label,val})),score,reports:results.map(({id,content})=>({id,content}))},...savedRuns].slice(0,30);
- try{localStorage.setItem('agentos-original-reviews',JSON.stringify(savedRuns));historyMenu()}catch{setStatus('Storage unavailable. Export before closing.')}
+ setStatus(warning?'Reports available with warnings · '+warning:'Seven reports ready • '+source);
+ if(save){
+ savedRuns=[{goal,rows,score,reports:results.map(({id,content})=>({id,content}))},...savedRuns].slice(0,30);
+ try{localStorage.setItem(historyKey(),JSON.stringify(savedRuns));historyMenu()}catch{setStatus('Storage unavailable. Export before closing.')}
  }
  document.querySelector('[data-tab=reports]').click();toggleReport('rb0');
  }catch(e){
@@ -1088,8 +1186,8 @@ function renderTasks() {
   if(!state.tasks.length) { list.innerHTML=''; return; }
   list.innerHTML = state.tasks.map(t => {
     const color = agentColor(t.agent);
-    const chipClass = { PENDING:'chip-pending', RUNNING:'chip-running', COMPLETED:'chip-done' }[t.status];
-    const chipLabel = { PENDING:'Pending', RUNNING:'▶ Running', COMPLETED:'✓ Done' }[t.status];
+    const chipClass = { PENDING:'chip-pending', RUNNING:'chip-running', COMPLETED:'chip-done',FAILED:'chip-pending' }[t.status];
+    const chipLabel = { PENDING:'Pending', RUNNING:'▶ Running', COMPLETED:'✓ Done',FAILED:'Review failed' }[t.status];
     return `<div class="task-item ${t.status==='RUNNING'?'running':''} ${t.status==='COMPLETED'?'completed':''}">
       <div class="task-badge" style="background:${color}22;color:${color}">${agentIcon(t.agent)}</div>
       <div><div class="task-title">${t.title}</div><div class="task-desc">${t.desc}</div></div>
@@ -1107,7 +1205,7 @@ function renderAgents() {
     const st = state.agentStates[a.id] || { state:'IDLE', memory:[] };
     const stateClass = { IDLE:'state-idle', THINKING:'state-thinking', WORKING:'state-working', COMPLETED:'state-completed', FAILED:'state-failed' }[st.state];
     const mem = st.memory.length
-      ? st.memory.slice(-4).map(m=>`<div class="memory-item">${m}</div>`).join('')
+      ? st.memory.slice(-4).map(m=>`<div class="memory-item">${escHtml(m)}</div>`).join('')
       : '<div class="memory-item" style="opacity:0.4">No memory logged yet</div>';
     return `<div class="agent-card ${state.activeAgent===a.id?'active':''}" style="--agent-color:${a.color}">
       <div class="agent-header">
@@ -1146,8 +1244,8 @@ function renderReports() {
       <div class="report-header" onclick="toggleReport('rb${i}')">
         <div class="report-icon">${r.icon}</div>
         <div>
-          <div class="report-title">${r.title}</div>
-          <div style="font-size:11px;color:var(--text-muted)">${r.summary}</div>
+          <div class="report-title">${escHtml(r.title)}</div>
+          <div style="font-size:11px;color:var(--text-muted)">${escHtml(r.summary)}</div>
         </div>
         <div class="report-time">${r.ts}</div>
         <span style="color:var(--text-muted);font-size:12px;margin-left:8px">▾</span>
@@ -1236,7 +1334,7 @@ function drawCompliance(score) {
   ctx.fillStyle='#fff'; ctx.font='bold 22px Inter'; ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillText(score===null?'—':score+'%', cx, cy-6);
   ctx.fillStyle='rgba(255,255,255,0.35)'; ctx.font='9px Inter';
-  ctx.fillText('CHECKED', cx, cy+14);
+  ctx.fillText('MATCHED', cx, cy+14);
   state.complianceScore = score;
 }
 
@@ -1353,8 +1451,7 @@ async function chatAnswer(text){
  const rows=parseRows(sampleRun?sample:byId('ledger').value);
  const goal=sampleRun?'Example • Improve signup conversion':byId('objective-input').value.trim()||'Review business performance';
  const notes=sampleRun?'':byId('notes').value;
- const {reports,score}=skills(rows,goal,[...document.querySelectorAll('.controlCheck')].map(x=>({value:x.value,checked:!sampleRun&&x.checked})),byId('startDate').value);
- deepen(rows,reports,notes);
+ const {reports,score}=analyze(rows,goal,[...document.querySelectorAll('.controlCheck')].map(x=>({value:x.value,checked:!sampleRun&&x.checked})),byId('startDate').value,notes);
  state.chartData=rows;state.complianceScore=score;
  state.reports=Object.entries(reports).map(([id,[title,content]])=>({id,title:agentName(id),summary:(sampleRun?'Example • ':'')+title,content,icon:agentIcon(id),color:agentColor(id),ts:new Date().toLocaleTimeString()}));
  state.reports.unshift(state.reports.pop());
@@ -1368,6 +1465,8 @@ async function chatAnswer(text){
  const excerpts=evidenceFor(text);
  const direct=metric||directAnswer(text);
  const context=state.chatMessages.slice(-5,-1).map(m=>({role:m.role,text:m.text.slice(0,400)}));
+ if(metric&&/^(total revenue|profit |revenue |costs |total profit|total costs)/i.test(q))return metric;
+ if(direct&&/^(revenue|sales|leads|customers)\s+[0-9]/.test(q))return direct;
  let cloudError='';
  if(byId('useChatAI').checked){
  try{
@@ -1450,7 +1549,7 @@ function renderPermissions() {
     { label:'Trigger Workflow', key:'TRIGGER_WORKFLOW' },
     { label:'Inject Documents', key:'INJECT_DOCUMENT' },
     { label:'Export TXT',    key:'SYNC_TO_CLOUD' },
-    { label:'Reconfigure Agents',key:'RECONFIGURE_AGENTS' },
+    { label:'Private cloud jobs',key:'CLOUD_JOBS' },
   ];
   document.getElementById('perm-list').innerHTML = perms.map(p => {
     const ok = hasPermission(p.key);
@@ -1462,30 +1561,10 @@ function renderPermissions() {
 }
 
 function renderRbacGrid() {
-  const colors = { CEO:'#9f62fc',Finance:'#10b981',Marketing:'#f472b6','Data Analyst':'#22d3ee',Communication:'#fbbf24','Project Manager':'#60a5fa',Compliance:'#f87171' };
-  document.getElementById('rbac-grid').innerHTML = Object.entries(colors).map(([role,color]) => `
-    <div class="rbac-item">
-      <div class="rbac-dot" style="background:${color}"></div>
-      <div>
-        <div class="rbac-name" style="color:${color}">${role}</div>
-        <div class="rbac-role">Role access level</div>
-      </div>
-    </div>
-  `).join('');
+  byId('rbac-grid').textContent='Guests can use local tools and public AI. Members can manage their own private reviews. Paid services require a separate owner credential.';
 }
-
 function hasPermission(perm) {
-  const r = state.user.role.toUpperCase().replace(' ','_').replace(' ','_');
-  if(r==='CEO') return true;
-  const map = {
-    'VIEW_DASHBOARD':true,'INTERACT_CHAT':true,
-    'VIEW_FINANCIALS': r==='FINANCE'||r==='DATA_ANALYST',
-    'TRIGGER_WORKFLOW': r!=='COMMUNICATION',
-    'INJECT_DOCUMENT': r==='MARKETING'||r==='PROJECT_MANAGER'||r==='COMPLIANCE',
-    'SYNC_TO_CLOUD': true,
-    'RECONFIGURE_AGENTS': false
-  };
-  return map[perm]||false;
+ return ['VIEW_DASHBOARD','INTERACT_CHAT','VIEW_FINANCIALS','TRIGGER_WORKFLOW','INJECT_DOCUMENT','SYNC_TO_CLOUD'].includes(perm)||(perm==='CLOUD_JOBS'&&!!session);
 }
 
 function switchAuthTab(tab) {
@@ -1531,8 +1610,8 @@ async function sb(path,method='GET',body){
  catch(e){if(e.status!==401)throw e;await renew();return requestSB(path,method,body,session.access_token)}
 }
 function showAccount(){
- state.user={email:session.user.email,role:'CEO',uid:session.user.id};renderSecurity();
- byId('cloudHistory').hidden=false;switchAuthTab('signin');
+ state.user={email:session.user.email,role:'Member',uid:session.user.id};renderSecurity();
+ loadMemory();byId('cloudHistory').hidden=false;switchAuthTab('signin');
  byId('auth-success').textContent='Signed in. View private reviews under Reports.';
  byId('header-email').textContent=session.user.email;
 }
@@ -1550,7 +1629,7 @@ async function resumeSession(){
  session=JSON.parse(raw);session.user=await sb('/auth/v1/user');
  }
  showAccount();await listCloud();
- }catch(e){byId('auth-error').textContent=e.message;setStatus('Session unavailable. Open Security to sign in again.')}
+ }catch(e){cacheSession(null);byId('auth-error').textContent=e.message;setStatus('Session unavailable. Open Security to sign in again.')}
 }
 async function authenticate(mode){
  const error=byId(mode==='signin'?'auth-error':'signup-error');
@@ -1579,15 +1658,32 @@ async function listCloud(){
  if(!session)return;
  const status=byId('cloudMessage');
  try{
- cloudRows=await sb('/rest/v1/agent_reviews?select=id,goal,due,outcome&order=created.desc&limit=30');
- const menu=byId('cloudSelect');menu.options.length=1;
- cloudRows.forEach((r,i)=>menu.add(new Option((r.outcome?'Ready':'Queued')+' · '+r.goal+' · '+new Date(r.due).toLocaleString(),i)));
+ cloudRows=await sb('/rest/v1/agent_reviews?select=id,goal,due,outcome,attempts,retry_at,review_tasks(step,title,due,done)&order=created.desc&limit=30');
+ const menu=byId('cloudSelect'),previous=cloudRows.findIndex(row=>row.id===selectedReview);menu.options.length=1;
+ cloudRows.forEach((r,i)=>menu.add(new Option((r.outcome?.error?'Failed':r.outcome?'Ready':r.attempts?'Retrying':'Queued')+' · '+r.goal+' · '+new Date(r.due).toLocaleString(),i)));
+ menu.value=previous<0?'':String(previous);showCloud();
  status.textContent=cloudRows.length+' private reviews. Refresh to check queued work.';
  }catch(e){status.textContent=e.message}
 }
+let selectedReview='';
 function showCloud(){
- const row=cloudRows[byId('cloudSelect').value];
- byId('cloudDetails').textContent=row?JSON.stringify(row.outcome||{scheduled:row.due},null,2):'';
+ const row=cloudRows[byId('cloudSelect').value],box=byId('cloudSteps');
+ selectedReview=row?.id||'';box.textContent='';
+ byId('cloudDetails').textContent=row?JSON.stringify(row.outcome||{scheduled:row.due,attempts:row.attempts,nextRetry:row.retry_at},null,2):'';
+ if(!row)return;
+ const tasks=[...(row.review_tasks||[])].sort((a,b)=>a.step-b.step);
+ for(const [i,t] of tasks.entries()){
+ const label=document.createElement('label'),check=document.createElement('input');
+ check.type='checkbox';check.checked=t.done;
+ check.disabled=t.done?!!tasks[i+1]?.done:!!i&&!tasks[i-1].done;
+ check.onchange=async()=>{
+ check.disabled=true;
+ try{await sb('/rest/v1/review_tasks?review_id=eq.'+row.id+'&step=eq.'+t.step,'PATCH',{done:check.checked});await listCloud()}
+ catch(e){check.checked=t.done;check.disabled=false;byId('cloudMessage').textContent=e.message}
+ };
+ label.style.display='block';label.append(check,' '+t.step+'. '+t.title+' · '+new Date(t.due).toLocaleDateString()+(!t.done&&Date.parse(t.due)<Date.now()?' · Overdue':''));
+ box.append(label)
+ }
 }
 async function queueCloud(){
  if(!session){document.querySelector('[data-tab=security]').click();byId('auth-error').textContent='Sign in first, then return to Overview.';return}
@@ -1620,11 +1716,12 @@ function roleDesc(id) {
   resumeSession();
   for(const mode of ['signin','signup'])byId(mode+'-password').addEventListener('keydown',e=>{if(e.key==='Enter')authenticate(mode)});
   checkServices();
-  historyMenu();
+  loadMemory();
   byId('startDate').value=new Date().toISOString().slice(0,10);
   document.getElementById('header-email').textContent = state.user.email;
   document.getElementById('header-role').textContent = state.user.role;
 
+  setInterval(()=>{if(session&&!document.hidden&&state.activeTab==='reports'&&cloudRows.some(r=>!r.outcome))listCloud()},30000);
   // Init chat with welcome message if empty
   initChat();
 

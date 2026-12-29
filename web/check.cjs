@@ -48,5 +48,14 @@ assert.match(await chatAnswer('Explain recursion'),/Enable local AI/);
 assert.match(byId('chatConnection').textContent,/quota exhausted/);
 assert.match(await chatAnswer('revenue 80000 costs 62000'),/18,000/);
 disconnectAI();assert.equal(byId('access').value,'');
+const verified=['Consent','Unsubscribe','Access review','Retention'].map(value=>({value,checked:true}));
+const conflict=analyze(parseRows(sample),'Review',verified,'2026-01-01','Consent verified. Consent later revoked. Unsubscribe tested. Access review completed. Retention 30 days.');
+assert.equal(conflict.score,75);
+assert.match(conflict.reports.CEO[1],/Hold outreach/);
+assert.match(conflict.reports.COMPLIANCE[1],/Conflict/);
+assert.match(conflict.reports.MARKETING[1],/Wilson/);
+assert.equal(analyze(parseRows(sample),'Review',verified,'2026-01-01','').score,0);
+assert.equal(hasPermission('CLOUD_JOBS'),false);
+assert.equal(hasPermission('RECONFIGURE_AGENTS'),false);
 console.log('Passed');
 })()`,ctx)

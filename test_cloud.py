@@ -60,3 +60,22 @@ with patch.dict(os.environ,clear=True,sai='fixture',CHAT_LIMIT_SECRET='limit-fix
         assert send('ask',b'{"question":"Again?"}').status_code==429
         assert load.return_value.create_chat_completion.call_count==1
 print('Server fallback test passed')
+from api.tools import TEAM
+import json
+with patch.dict(os.environ,clear=True,CHAT_LIMIT_SECRET='test'):
+    with patch('api.tools.reserve',new_callable=AsyncMock) as reserve, patch('api.tools.load_model') as load:
+        from api import tools
+        tools._model=None
+        model=load.return_value
+        model.tokenize.return_value=[0]
+        model.create_chat_completion.side_effect=[{'choices':[{'message':{'content':'finding '+role}}]} for role in TEAM]
+        payload={'goal':'test','reports':{r:'data '+r for r in TEAM}}
+        assert send('team',b'{}').status_code==400
+        reserve.assert_not_called()
+        response=send('team',json.dumps(payload).encode())
+        events=[json.loads(line) for line in response.text.splitlines()]
+        assert events[-1]['count']==7,events
+        assert [e['role'] for e in events if e['state']=='done']==list(TEAM)
+        assert 'finding FINANCE' in model.create_chat_completion.call_args.kwargs['messages'][-1]['content']
+        reserve.assert_awaited_once()
+print('Seven-role stream and CEO handoff passed')
