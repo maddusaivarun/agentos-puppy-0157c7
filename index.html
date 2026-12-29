@@ -959,7 +959,7 @@ async function teamReview(goal,results,signal){
  }else if(e.state==='done'){
  r.content+='\n\nQwen suggestion · verify before use\n'+e.text;
  r.summary+=' · AI reviewed';task.status='COMPLETED';count++;setState(r.id,'COMPLETED','AI review ready');
- }else{task.status='FAILED';setState(r.id,'FAILED','Review unavailable')}
+ }else{task.status='FAILED';setState(r.id,'FAILED',e.reason||'Review unavailable');r.content+='\nAI unavailable · '+(e.reason||'Retry later')}
  renderTasks();drawWorkflowGraph();
  }
  }
@@ -1002,7 +1002,7 @@ function disconnectAI(){
  byId('cloudReview').checked=false;
 }
 async function service(kind,data,signal){
- const res=await fetch('/api/tools?kind='+kind,{method:'POST',headers:{'X-AgentOS':'1',...(kind==='ask'||data instanceof File?{}:{Authorization:'Bearer '+ownerToken()})},body:data instanceof File?data:JSON.stringify(data),signal});
+ const res=await fetch('/api/tools?kind='+kind,{method:'POST',headers:{'X-AgentOS':'1',...(kind==='ask'||kind==='specialist'||data instanceof File?{}:{Authorization:'Bearer '+ownerToken()})},body:data instanceof File?data:JSON.stringify(data),signal});
  const body=await res.json().catch(()=>({}));
  if(!res.ok)throw Error(typeof body.detail==='string'?body.detail:'Service unavailable');
  return body;
@@ -1199,6 +1199,27 @@ function renderTasks() {
 // ═══════════════════════════════════════════════════════════
 // AGENTS TAB
 // ═══════════════════════════════════════════════════════════
+async function refineAgent(id,button){
+ const report=state.reports.find(r=>r.id===id);
+ const status=byId('review-'+id),input=byId('request-'+id);
+ if(!report){status.textContent='Run a ledger first.';return}
+ if(state.isExecuting||button.disabled)return;
+ const instruction=input.value.trim()||'Give one next step and the evidence needed.';
+ if(/(?:sk-(?:proj-)?|nvapi-)[A-Za-z0-9_-]{16,}/.test(instruction)){status.textContent='Keep keys out of prompts.';return}
+ button.disabled=true;status.textContent='Reviewing…';
+ try{
+ const result=await service('specialist',{role:id,request:instruction,report:report.content.slice(0,1100)},AbortSignal.timeout(90000));
+ if(!state.reports.includes(report))throw Error('Run changed. Review this report again.');
+ report.content+='\n\nQwen follow-up · verify before use\n'+result.text;
+ status.textContent=result.text;input.value='';
+ state.agentStates[id].memory.push(result.text.slice(0,110));
+ }catch(e){status.textContent=e.message}
+ finally{button.disabled=false}
+}
+function specialistPanel(id){
+ if(!state.reports.some(r=>r.id===id))return '<p style="font-size:12px">Execute a workflow to ask this specialist.</p>';
+ return '<details style="margin-top:12px;font-size:13px"><summary>Ask this specialist</summary><input id="request-'+id+'" class="command-input" style="width:100%;margin:10px 0" maxlength="240" placeholder="Request a revision or next step"><button class="btn btn-ghost" data-role="'+id+'" onclick="refineAgent(this.dataset.role,this)">Review with Qwen</button><p>Shares your request and this report excerpt with the server. Adds the answer to the current report.</p><div role="status" id="review-'+id+'"></div></details>';
+}
 function renderAgents() {
   const grid = document.getElementById('agent-grid');
   grid.innerHTML = AGENTS.map(a => {
@@ -1218,7 +1239,7 @@ function renderAgents() {
       </div>
       <div class="agent-desc">${AGENTS.find(x=>x.id===a.id)?.desc||roleDesc(a.id)}</div>
       <div style="font-size:10px;color:var(--text-muted);margin-bottom:6px;letter-spacing:0.5px">MEMORY LOG</div>
-      <div class="agent-memory">${mem}</div>
+      <div class="agent-memory">${mem}</div>${specialistPanel(a.id)}
     </div>`;
   }).join('');
 }
@@ -1465,7 +1486,7 @@ async function chatAnswer(text){
  const excerpts=evidenceFor(text);
  const direct=metric||directAnswer(text);
  const context=state.chatMessages.slice(-5,-1).map(m=>({role:m.role,text:m.text.slice(0,400)}));
- if(metric&&/^(total revenue|profit |revenue |costs |total profit|total costs)/i.test(q))return metric;
+ if(metric&&/^(total revenue|total profit|total costs|(?:profit|revenue|costs) \d{4}-\d{2})$/i.test(q))return metric;
  if(direct&&/^(revenue|sales|leads|customers)\s+[0-9]/.test(q))return direct;
  let cloudError='';
  if(byId('useChatAI').checked){

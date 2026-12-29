@@ -79,3 +79,13 @@ with patch.dict(os.environ,clear=True,CHAT_LIMIT_SECRET='test'):
         assert 'finding FINANCE' in model.create_chat_completion.call_args.kwargs['messages'][-1]['content']
         reserve.assert_awaited_once()
 print('Seven-role stream and CEO handoff passed')
+from api.tools import supported_suggestion
+assert not supported_suggestion('Margin 45%','Margin 10%')
+assert not supported_suggestion('Proceed with outreach','Consent pending')
+with patch.dict(os.environ,clear=True,CHAT_LIMIT_SECRET='test'), patch('api.tools.reserve',new_callable=AsyncMock), patch('api.tools.server_answer') as inference:
+    from fastapi.responses import JSONResponse
+    inference.return_value=JSONResponse({'text':'Compare acquisition cost'})
+    for role in TEAM:
+        assert send('specialist',json.dumps(dict(role=role,request='next action',report='test')).encode()).status_code==200
+    assert send('specialist',b'{"role":"admin","request":"test","report":"test"}').status_code==400
+print('Specialist and numeric guards passed')
